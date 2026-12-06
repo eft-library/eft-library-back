@@ -9,7 +9,7 @@ from database import Database
 from api.user.user_function import UserFunction
 from api.user.user_req_models import AddUserReq, ReqUserBlock, ReqUserPenalty, ReqUserReport
 from api.user.user_res_models import UserBlock, UserPenalty, UserReport
-from util.kafka_producer import produce_notification
+from util.kafka_producer import notify_after_commit
 from util.http_exceptions import HttpError
 
 logger = logging.getLogger("api.user")
@@ -243,7 +243,7 @@ class UserService:
                     )
                 )
                 s.commit()
-                produce_notification(
+                notify_after_commit(
                     json.dumps(
                         {
                             "user_email": request_info.user_email,

@@ -15,17 +15,14 @@ from sqlalchemy import text
 from api.community.community_function import CommunityFunction
 from api.community.community_req_models import CreateCommunity, FollowUser, ReqPostReport
 from api.community.community_res_models import (
-    CommunityPostsBookmark,
-    CommunityPostsReactions,
     CommunityPosts,
     CommunityPostsView,
     PostReport,
-    UserFollows,
 )
 from api.community.util import CommunityUtil
 from database import Database
 from dotenv import load_dotenv
-from util.kafka_producer import produce_notification
+from util.kafka_producer import notify_after_commit
 from util.snowflake_id import SnowflakeGenerator
 
 from util.http_exceptions import HttpError
@@ -92,7 +89,7 @@ class CommunityService:
                 s.add(CommunityPostsView(post_id=new_id, view_count=1))
                 s.commit()
 
-            produce_notification(
+            notify_after_commit(
                 json.dumps(
                     {
                         "url": f"{new_id}-{slug}",
@@ -304,6 +301,7 @@ class CommunityService:
     def toggle_follow(request_info: FollowUser, user_email: str):
         try:
             with Database.SessionLocal() as s:
+                notify_follow = False
                 deleted = s.execute(
                     text(
                         """
@@ -336,22 +334,24 @@ class CommunityService:
                             "create_time": datetime.now(),
                         },
                     )
-                    if (
+                    notify_follow = (
                         inserted.scalar() is not None
                         and request_info.following_user_email != user_email
-                    ):
-                        produce_notification(
-                            json.dumps(
-                                {
-                                    "follower_email": request_info.following_user_email,
-                                    "following_email": user_email,
-                                    "author_nickname": request_info.nickname,
-                                    "noti_type": "follow_user",
-                                }
-                            )
-                        )
+                    )
                 s.commit()
-                return {"result": 1}
+
+            if notify_follow:
+                notify_after_commit(
+                    json.dumps(
+                        {
+                            "follower_email": request_info.following_user_email,
+                            "following_email": user_email,
+                            "author_nickname": request_info.nickname,
+                            "noti_type": "follow_user",
+                        }
+                    )
+                )
+            return {"result": 1}
         except Exception as e:
             logger.error(
                 f"toggle_follow_v3: {request_info.model_dump()}, error: {e}",

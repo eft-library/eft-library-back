@@ -1,6 +1,6 @@
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from util.auth import BearerToken
 
 from api.community.community_req_models import (
@@ -50,7 +50,7 @@ def create_posts(post_info: CreateCommunity, token: str = Depends(oauth2_scheme)
 @router.get("/v3/get/{category}")
 def get_posts(
     category: str,
-    page_num: int,
+    page_num: Annotated[int, Query(ge=1)],
     token: Optional[str] = Depends(oauth2_scheme),
     preview: bool = False,
 ):
@@ -65,7 +65,7 @@ def get_posts(
 
 @router.get("/v3/search")
 def get_search_posts(
-    page_num: int,
+    page_num: Annotated[int, Query(ge=1)],
     word: str,
     search_type: str,
     token: Optional[str] = Depends(oauth2_scheme),

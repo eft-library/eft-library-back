@@ -10,10 +10,10 @@ from api.comment.comment_req_models import (
     InsertParentComment,
     ReqCommentReport,
 )
-from api.comment.comment_res_models import CommentReaction, CommentReport
+from api.comment.comment_res_models import CommentReport
 from api.comment.util import CommentUtil
 from database import Database
-from util.kafka_producer import produce_notification
+from util.kafka_producer import notify_after_commit
 
 logger = logging.getLogger("api.comment")
 
@@ -37,7 +37,7 @@ class CommentService:
                 s.commit()
 
                 if request_info.post_author_email != user_email:
-                    produce_notification(
+                    notify_after_commit(
                         json.dumps(
                             {
                                 "url": f"{bigint_post_id}-{request_info.slug}?comment_id={new_id}",
@@ -77,7 +77,7 @@ class CommentService:
                 s.commit()
 
                 if request_info.post_author_email != user_email:
-                    produce_notification(
+                    notify_after_commit(
                         json.dumps(
                             {
                                 "url": f"{bigint_post_id}-{request_info.slug}?comment_id={new_id}",

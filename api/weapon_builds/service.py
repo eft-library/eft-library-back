@@ -306,7 +306,7 @@ class BuildService:
     @staticmethod
     def add_comment(session, actor, build_id, request):
         lock_actor(session,actor['email'])
-        build=public_revision(session,build_id,request.revision,True)
+        public_revision(session,build_id,request.revision,True)
         params={'email':actor['email'],'request':request.request_id}
         existing=one(session,'select * from user_weapon_build_comments where author_email=:email and request_id=:request',params)
         if existing:

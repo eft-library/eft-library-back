@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 from database import DataBaseConnector
-from sqlalchemy import Column, String, TIMESTAMP, ForeignKey, Integer, Boolean, JSON
+from sqlalchemy import Column, String, TIMESTAMP
 
 
 class SourceDoc(BaseModel):

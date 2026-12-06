@@ -34,6 +34,13 @@ def produce_notification(value: str):
     producer.flush(0.2)
 
 
+def notify_after_commit(value: str):
+    try:
+        produce_notification(value)
+    except Exception:
+        logger.exception("Notification failed after database commit")
+
+
 def produce_where_am_i(value: str):
     producer.produce(
         WHERE_AM_I_TOPIC, value=value.encode("utf-8"), callback=delivery_report

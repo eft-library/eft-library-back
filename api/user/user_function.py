@@ -1,6 +1,6 @@
 import logging
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 import pytz
 from sqlalchemy import case, func, or_, select, text, update

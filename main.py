@@ -7,7 +7,6 @@ from api.router import api_router
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi import FastAPI, WebSocket, Query
 from util.middleware import KafkaProducerMiddleware
-from api.user.util import UserUtil
 from util.location_socket import websocket_handler as websocket_handler
 from util.location_auth import authenticate_location_socket
 from util.access_log import configure_access_logging
