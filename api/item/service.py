@@ -271,11 +271,12 @@ class ItemService:
                            t.name_ko as trader_name_ko,
                            t.name_ja as trader_name_ja,
                            t.image as trader_image
-                    from quest_objective_items qoi
-                             join quest_objectives qo
+                    from task_objective_items_effective qoi
+                             join task_objectives_effective qo
                                   on qoi.objective_id = qo.objective_id
+                                 and qoi.quest_id = qo.quest_id
                                  and qo.is_use is true
-                             join quests q
+                             join task_definitions_effective q
                                   on qo.quest_id = q.id
                                  and q.is_use is true
                              left join traders t on q.trader_id = t.id
@@ -301,11 +302,12 @@ class ItemService:
                            t.name_ko as trader_name_ko,
                            t.name_ja as trader_name_ja,
                            t.image as trader_image
-                    from quest_objective_required_keys qork
-                             join quest_objectives qo
+                    from task_objective_required_keys_effective qork
+                             join task_objectives_effective qo
                                   on qork.objective_id = qo.objective_id
+                                 and qork.quest_id = qo.quest_id
                                  and qo.is_use is true
-                             join quests q
+                             join task_definitions_effective q
                                   on qo.quest_id = q.id
                                  and q.is_use is true
                              left join traders t on q.trader_id = t.id
@@ -339,8 +341,8 @@ class ItemService:
                            t.name_ko as trader_name_ko,
                            t.name_ja as trader_name_ja,
                            t.image as trader_image
-                    from quest_finish_reward_items qfri
-                             join quests q
+                    from task_finish_reward_items_effective qfri
+                             join task_definitions_effective q
                                   on qfri.quest_id = q.id
                                  and q.is_use is true
                              left join traders t on q.trader_id = t.id
@@ -362,8 +364,8 @@ class ItemService:
                            t.name_ko as trader_name_ko,
                            t.name_ja as trader_name_ja,
                            t.image as trader_image
-                    from quest_finish_reward_offer_unlock qfrou
-                             join quests q
+                    from task_finish_reward_offer_unlock_effective qfrou
+                             join task_definitions_effective q
                                   on qfrou.quest_id = q.id
                                  and q.is_use is true
                              left join traders t on qfrou.trader_id = t.id
@@ -548,8 +550,8 @@ class ItemService:
                            hm.name_en as hideout_name_en,
                            hm.name_ko as hideout_name_ko,
                            hm.name_ja as hideout_name_ja
-                    from quest_finish_reward_craft_unlocks qfrcu
-                             join quests q
+                    from task_finish_reward_craft_unlocks_effective qfrcu
+                             join task_definitions_effective q
                                   on qfrcu.quest_id = q.id
                                  and q.is_use is true
                              join hideout_crafts hc on qfrcu.craft_id = hc.id

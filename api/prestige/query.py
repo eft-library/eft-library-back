@@ -35,7 +35,7 @@ class PrestigeQuery:
                    hm.name_ko as station_name_ko,
                    hm.name_ja as station_name_ja
             from prestige_conditions pc
-                     left join quests q on pc.task_id = q.id
+                     left join task_definitions_effective q on pc.task_id = q.id
                      left join hideout_master hm on pc.station_id = hm.id
             where pc.prestige_id = any(:prestige_ids)
             order by pc.prestige_id, pc.sort_order nulls last, pc.id;

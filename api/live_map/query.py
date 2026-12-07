@@ -124,8 +124,8 @@ class LiveMapQuery:
                    t.name_ja as trader_name_ja,
                    t.image as trader_image
             from live_map_points lmp
-                     left join quests q on lmp.quest_id = q.id
-                     left join quest_objectives qo
+                     left join task_definitions_effective q on lmp.quest_id = q.id
+                     left join task_objectives_effective qo
                                on lmp.objective_id = qo.objective_id
                               and (lmp.quest_id is null or lmp.quest_id = qo.quest_id)
                      left join traders t on q.trader_id = t.id
@@ -170,8 +170,8 @@ class LiveMapQuery:
                    m.name_ko as map_name_ko,
                    m.name_ja as map_name_ja
             from live_map_points lmp
-                     left join quests q on lmp.quest_id = q.id
-                     left join quest_objectives qo
+                     left join task_definitions_effective q on lmp.quest_id = q.id
+                     left join task_objectives_effective qo
                                on lmp.objective_id = qo.objective_id
                               and lmp.quest_id = qo.quest_id
                      left join maps m on lmp.map_id = m.id

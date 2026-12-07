@@ -28,7 +28,8 @@ class CalculationApiTests(unittest.TestCase):
         cls.addClassCleanup(cls.engine.dispose)
         source = (ROOT/'platform_db.sql').read_text()
         with cls.engine.begin() as conn:
-            for name in ('items','quests','weapon_items','weapon_allowed_ammo','ammo_items'):
+            conn.exec_driver_sql(source[source.index("-- 태스크 저장소를 추가한다."):])
+            for name in ('items','weapon_items','weapon_allowed_ammo','ammo_items'):
                 conn.exec_driver_sql(re.search(rf'create table if not exists {name}\s*\(.*?\n\);',source,re.S).group())
         raw = cls.engine.raw_connection()
         try:
@@ -146,7 +147,7 @@ class CalculationApiTests(unittest.TestCase):
         self.assertEqual(data['ballistics']['center_of_impact'],0.01)
 
     def seed_reward(self):
-        self.conn.exec_driver_sql('''insert into quests(id,name_en,min_player_level,normalized_name) values ('q','Quest',30,'quest');
+        self.conn.exec_driver_sql('''insert into task_definitions(id,name_en,min_player_level,normalized_name) values ('q','Quest',30,'quest');
             insert into kord_breach_reward_snapshots values ('kord-breach','manual:verified-game-screen','r1',now());
             insert into kord_breach_rewards values ('kord-breach','reward','p',0,true);
         ''')

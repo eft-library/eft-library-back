@@ -1034,7 +1034,7 @@ class LiveMapService:
                     text(
                         """
                         select id, normalized_name
-                        from quests
+                        from task_definitions_effective
                         where (id = :identifier
                             or normalized_name = :identifier)
                           and is_use is true

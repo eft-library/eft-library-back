@@ -5,11 +5,11 @@ class QuestQuery:
             select q.id,
                    coalesce(require_rel.task_requirements, array[]::text[]) as task_requirements,
                    coalesce(next_rel.task_next, array[]::text[]) as task_next
-            from quests q
+            from task_definitions_effective q
                      left join lateral (
                          select array_agg(qr.related_quest_id order by qr.sort_order, qr.related_quest_id) as task_requirements
-                         from quest_relations qr
-                                  join quests related_q
+                         from task_relations_effective qr
+                                  join task_definitions_effective related_q
                                        on related_q.id = qr.related_quest_id
                                       and related_q.is_use is true
                          where qr.quest_id = q.id
@@ -17,8 +17,8 @@ class QuestQuery:
                      ) require_rel on true
                      left join lateral (
                          select array_agg(qr.related_quest_id order by qr.sort_order, qr.related_quest_id) as task_next
-                         from quest_relations qr
-                                  join quests related_q
+                         from task_relations_effective qr
+                                  join task_definitions_effective related_q
                                        on related_q.id = qr.related_quest_id
                                       and related_q.is_use is true
                          where qr.quest_id = q.id
@@ -44,7 +44,7 @@ class QuestQuery:
                    t.name_ko as trader_name_ko,
                    t.name_ja as trader_name_ja,
                    t.image as trader_image
-            from quests q
+            from task_definitions_effective q
                      left join traders t on q.trader_id = t.id
             where q.is_use is true
             order by q.sort_order, q.name_en;
@@ -63,7 +63,7 @@ class QuestQuery:
                    q.guide_ja,
                    q.affinity_type,
                    q.update_time
-            from quests q
+            from task_definitions_effective q
             where q.is_use is true
             order by q.sort_order, q.name_en;
         """
@@ -92,7 +92,7 @@ class QuestQuery:
                    t.name_ja as trader_name_ja,
                    t.normalized_name as trader_normalized_name,
                    t.image as trader_image
-            from quests q
+            from task_definitions_effective q
                      left join traders t on q.trader_id = t.id
             where q.normalized_name = :normalized_name
               and q.is_use is true;
@@ -123,7 +123,7 @@ class QuestQuery:
                    q.kappa_required,
                    q.min_player_level,
                    q.affinity_type
-            from quests q
+            from task_definitions_effective q
                      join traders t on q.trader_id = t.id
             where t.normalized_name = :trader_normalized_name
               and q.is_use is true
@@ -141,7 +141,7 @@ class QuestQuery:
                    q.kappa_required,
                    q.min_player_level,
                    q.affinity_type
-            from quests q
+            from task_definitions_effective q
             where q.trader_id = :trader_id
               and q.is_use is true
             order by q.sort_order, q.name_en;
@@ -158,8 +158,8 @@ class QuestQuery:
                    rq.name_ko,
                    rq.name_ja,
                    rq.affinity_type
-            from quest_relations qr
-                     join quests rq on qr.related_quest_id = rq.id
+            from task_relations_effective qr
+                     join task_definitions_effective rq on qr.related_quest_id = rq.id
             where qr.quest_id = :quest_id
               and rq.is_use is true
             order by qr.relation_type, qr.sort_order, rq.name_en;
@@ -178,7 +178,7 @@ class QuestQuery:
                    found_in_raid,
                    optional,
                    sort_order
-            from quest_objectives
+            from task_objectives_effective
             where quest_id = :quest_id
               and is_use is true
             order by sort_order, objective_id;
@@ -196,11 +196,12 @@ class QuestQuery:
                    i.name_ko,
                    i.name_ja,
                    i.image
-            from quest_objective_items qoi
+            from task_objective_items_effective qoi
                      left join items i on qoi.item_id = i.id
-            where qoi.objective_id in (
+            where qoi.quest_id = :quest_id
+              and qoi.objective_id in (
                 select objective_id
-                from quest_objectives
+                from task_objectives_effective
                 where quest_id = :quest_id
                   and is_use is true
             )
@@ -217,11 +218,12 @@ class QuestQuery:
                    i.name_ko,
                    i.name_ja,
                    i.image
-            from quest_objective_required_keys qork
+            from task_objective_required_keys_effective qork
                      left join items i on qork.key_id = i.id
-            where qork.objective_id in (
+            where qork.quest_id = :quest_id
+              and qork.objective_id in (
                 select objective_id
-                from quest_objectives
+                from task_objectives_effective
                 where quest_id = :quest_id
                   and is_use is true
             )
@@ -238,11 +240,12 @@ class QuestQuery:
                    m.name_en,
                    m.name_ko,
                    m.name_ja
-            from quest_objective_maps qom
+            from task_objective_maps_effective qom
                      left join maps m on qom.map_id = m.id
-            where qom.objective_id in (
+            where qom.quest_id = :quest_id
+              and qom.objective_id in (
                 select objective_id
-                from quest_objectives
+                from task_objectives_effective
                 where quest_id = :quest_id
                   and is_use is true
             )
@@ -257,7 +260,7 @@ class QuestQuery:
                    name_ja,
                    skill_level,
                    sort_order
-            from quest_finish_reward_skills
+            from task_finish_reward_skills_effective
             where quest_id = :quest_id
             order by sort_order, name_en;
         """
@@ -273,7 +276,7 @@ class QuestQuery:
                    t.name_ko,
                    t.name_ja,
                    t.image
-            from quest_finish_reward_trader_standing qfrts
+            from task_finish_reward_trader_standing_effective qfrts
                      left join traders t on qfrts.trader_id = t.id
             where qfrts.quest_id = :quest_id
             order by qfrts.sort_order, t.name_en;
@@ -297,7 +300,7 @@ class QuestQuery:
                    i.name_ko as item_name_ko,
                    i.name_ja as item_name_ja,
                    i.image as item_image
-            from quest_finish_reward_offer_unlock qfrou
+            from task_finish_reward_offer_unlock_effective qfrou
                      left join traders t on qfrou.trader_id = t.id
                      left join items i on qfrou.item_id = i.id
             where qfrou.quest_id = :quest_id
@@ -315,7 +318,7 @@ class QuestQuery:
                    i.name_ko,
                    i.name_ja,
                    i.image
-            from quest_finish_reward_items qfri
+            from task_finish_reward_items_effective qfri
                      left join items i on qfri.item_id = i.id
             where qfri.quest_id = :quest_id
             order by qfri.sort_order, i.name_en;
@@ -333,7 +336,7 @@ class QuestQuery:
                    i.name_ko,
                    i.name_ja,
                    i.image
-            from quest_finish_reward_craft_unlocks qfrcu
+            from task_finish_reward_craft_unlocks_effective qfrcu
                      left join hideout_crafts hc on qfrcu.craft_id = hc.id
                      left join items i on hc.reward_item_id = i.id
             where qfrcu.quest_id = :quest_id

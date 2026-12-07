@@ -64,7 +64,7 @@ def get_rewards(session, season_id):
         where r.season_id=:season order by r.sort_order,r.id'''), {'season':season_id}).mappings().all()
     conditions = session.execute(text('''select c.*, q.id as registered_quest_id, q.name_en,q.name_ko,q.name_ja,
         q.normalized_name,q.min_player_level from kord_breach_reward_conditions c
-        left join quests q on q.id=c.quest_id where c.season_id=:season
+        left join task_definitions_effective q on q.id=c.quest_id where c.season_id=:season
         order by c.reward_id,c.group_no,c.sort_order'''), {'season':season_id}).mappings().all()
     indexed = {}
     for row in conditions:

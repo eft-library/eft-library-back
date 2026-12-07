@@ -112,7 +112,7 @@ class TraderService:
             statement = text("""
                 select u.offer_id, u.quest_id, q.name_en, q.name_ko, q.name_ja,
                        q.normalized_name
-                from trader_offer_task_unlocks u left join quests q on q.id = u.quest_id
+                from trader_offer_task_unlocks u left join task_definitions_effective q on q.id = u.quest_id
                 where u.offer_id in :ids order by u.quest_id
             """).bindparams(bindparam("ids", expanding=True))
             for row in session.execute(statement, {"ids": list(offers)}).mappings():

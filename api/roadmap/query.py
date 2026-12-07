@@ -33,18 +33,18 @@ class RoadmapQuery:
                         'task_next', COALESCE(next_rel.next_ids, '[]'::jsonb),
                         'task_requirements', COALESCE(require_rel.require_ids, '[]'::jsonb)
                     ) AS quest
-                FROM quests q
+                FROM task_definitions_effective q
                          LEFT JOIN traders t ON q.trader_id = t.id
                          LEFT JOIN roadmap_node rn ON q.id = rn.id
                          LEFT JOIN LATERAL (
                              SELECT jsonb_agg(qr.related_quest_id ORDER BY qr.sort_order) AS next_ids
-                             FROM quest_relations qr
+                             FROM task_relations_effective qr
                              WHERE qr.quest_id = q.id
                                AND qr.relation_type = 'next'
                          ) next_rel ON true
                          LEFT JOIN LATERAL (
                              SELECT jsonb_agg(qr.related_quest_id ORDER BY qr.sort_order) AS require_ids
-                             FROM quest_relations qr
+                             FROM task_relations_effective qr
                              WHERE qr.quest_id = q.id
                                AND qr.relation_type = 'require'
                          ) require_rel ON true
@@ -83,7 +83,7 @@ class RoadmapQuery:
                     ) AS quest
                 FROM roadmap_node rn
                          JOIN traders t ON t.id = rn.id
-                         LEFT JOIN quests q ON q.id = rn.id
+                         LEFT JOIN task_definitions_effective q ON q.id = rn.id
                 WHERE q.id IS NULL
             )
             SELECT

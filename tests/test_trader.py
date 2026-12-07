@@ -28,10 +28,11 @@ class TraderApiTest(unittest.TestCase):
         cls.engine = create_engine(server.get_uri())
         cls.addClassCleanup(cls.engine.dispose)
         source = (Path(__file__).parents[1] / 'platform_db.sql').read_text()
-        names = ('traders', 'items', 'quests', 'price_seasons', 'trader_offers',
+        names = ('traders', 'items', 'price_seasons', 'trader_offers',
                  'trader_offer_costs', 'trader_offer_rewards',
                  'trader_offer_task_unlocks', 'trader_restock_state')
         with cls.engine.begin() as conn:
+            conn.exec_driver_sql(source[source.index("-- 태스크 저장소를 추가한다."):])
             for name in names:
                 ddl = re.search(rf'create table if not exists {name}\s*\(.*?\n\);', source, re.S).group()
                 conn.exec_driver_sql(ddl)
