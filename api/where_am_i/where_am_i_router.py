@@ -29,7 +29,7 @@ def check_wpf_user(user: CheckWpfUser):
     return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
 
 
-@router.post("/send-location")
+@router.post("/send-location", include_in_schema=False)
 async def send_location(where_am_i: ReqWhereAmI):
     result = await WhereAmIService.send_location(where_am_i)
     if result is None:
@@ -37,7 +37,7 @@ async def send_location(where_am_i: ReqWhereAmI):
     return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
 
 
-@router.post("/v3/send-raid-state")
+@router.post("/v3/send-raid-state", include_in_schema=False)
 async def send_raid_state(raid_state: RaidStateRequest, request: Request):
     result = await WhereAmIService.send_raid_state(
         raid_state, analytics_context=request.state.desktop_analytics)
@@ -46,7 +46,7 @@ async def send_raid_state(raid_state: RaidStateRequest, request: Request):
     return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
 
 
-@router.post("/v3/send-log-location")
+@router.post("/v3/send-log-location", include_in_schema=False)
 async def send_log_location(location: LogLocationRequest):
     result = await WhereAmIService.send_log_location(location)
     if result is None:

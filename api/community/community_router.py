@@ -240,7 +240,7 @@ def report_post(request_info: ReqPostReport, token: str = Depends(oauth2_scheme)
     return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
 
 
-@router.post("/v3/increase-view-count")
+@router.post("/v3/increase-view-count", include_in_schema=False)
 def increase_view_count(request_info: PostReaction):
     result = CommunityService.increase_view_count(request_info.post_id)
     if result is None:

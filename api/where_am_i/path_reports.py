@@ -59,7 +59,7 @@ class PathReportService:
         return True
 
 
-@router.post('/v3/path-reports')
+@router.post('/v3/path-reports', include_in_schema=False)
 def create_path_report(report: PathReportRequest):
     try:
         result = PathReportService.create_path_report(report)

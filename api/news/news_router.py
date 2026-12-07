@@ -17,7 +17,7 @@ def get_wipe():
     return CustomResponse.response(wipe, HTTPCode.OK, Message.SUCCESS)
 
 
-@router.get("/health")
+@router.get("/health", include_in_schema=False)
 async def health_check():
     return CustomResponse.response({"status": "ok"}, HTTPCode.OK, Message.SUCCESS)
 

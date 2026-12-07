@@ -139,28 +139,28 @@ def unblock(user_id: UUID, email: Email, service: Service):
     return api_response(service.block(service.identity(email), user_id, remove=True))
 
 
-@router.post('/chat/messages/{message_id}/report', response_model=PartyResponse[ChatIdResponse], status_code=201)
+@router.post('/chat/messages/{message_id}/report', response_model=PartyResponse[ChatIdResponse], status_code=201, include_in_schema=False)
 def report(message_id: UUID, data: ChatReportCreate, email: Email, service: Service):
     return api_response(service.report(service.identity(email), message_id, data), 201)
 
 
-@router.delete('/chat/admin/messages/{message_id}', response_model=PartyResponse[ChatDeletedResponse])
+@router.delete('/chat/admin/messages/{message_id}', response_model=PartyResponse[ChatDeletedResponse], include_in_schema=False)
 def delete_message(message_id: UUID, email: Email, service: Service):
     return api_response(service.delete_message(service.identity(email), message_id))
 
 
-@router.get('/chat/admin/reports', response_model=PartyResponse[list[ChatReportResponse]])
+@router.get('/chat/admin/reports', response_model=PartyResponse[list[ChatReportResponse]], include_in_schema=False)
 def reports(email: Email, service: Service, limit: int = Query(default=50, ge=1, le=100),
                offset: int = Query(default=0, ge=0, le=10000)):
     return api_response(service.reports(service.identity(email), limit, offset))
 
 
-@router.put('/chat/admin/restrictions/{user_id}', response_model=PartyResponse[ChatRestrictionResponse])
+@router.put('/chat/admin/restrictions/{user_id}', response_model=PartyResponse[ChatRestrictionResponse], include_in_schema=False)
 def restrict(user_id: UUID, data: ChatRestrictionCreate, email: Email, service: Service):
     return api_response(service.restrict(service.identity(email), user_id, data))
 
 
-@router.delete('/chat/admin/restrictions/{user_id}', response_model=PartyResponse[ChatRestrictionResponse])
+@router.delete('/chat/admin/restrictions/{user_id}', response_model=PartyResponse[ChatRestrictionResponse], include_in_schema=False)
 def unrestrict(user_id: UUID, email: Email, service: Service):
     return api_response(service.restrict(service.identity(email), user_id))
 
@@ -195,7 +195,7 @@ def moderation(email: Email, service: Service):
     return api_response(service.moderation_state(service.identity(email)))
 
 
-@router.get('/chat/admin/restrictions', response_model=PartyResponse[list[ChatRestrictionDetail]])
+@router.get('/chat/admin/restrictions', response_model=PartyResponse[list[ChatRestrictionDetail]], include_in_schema=False)
 def restrictions(email: Email, service: Service,
                     limit: int = Query(default=50, ge=1, le=100),
                     offset: int = Query(default=0, ge=0, le=10000)):
@@ -221,7 +221,7 @@ def online_users(email: OptionalEmail, service: Service, response: Response):
     return api_response(service.online_users())
 
 
-@router.get('/chat/admin/connections', response_model=PartyResponse[list[ChatConnectionResponse]])
+@router.get('/chat/admin/connections', response_model=PartyResponse[list[ChatConnectionResponse]], include_in_schema=False)
 def connection_history(email: Email, service: Service, response: Response,
                           online_only: bool = False,
                           limit: int = Query(default=50, ge=1, le=100),

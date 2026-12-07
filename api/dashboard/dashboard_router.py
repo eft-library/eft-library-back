@@ -9,7 +9,7 @@ from api.constants import Message
 router = APIRouter(tags=["Dashboard"])
 
 
-@router.get("/v3/analysis")
+@router.get("/v3/analysis", include_in_schema=False)
 def get_analysis(
     start_date: Optional[datetime] = Query(None),
     end_date: Optional[datetime] = Query(None),
