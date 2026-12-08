@@ -19,7 +19,7 @@ class MapOfTarkovQuery:
                 b.left_leg_hp,
                 b.right_leg_hp,
                 bs.spawn_chance
-            from bosses b
+            from boss_definitions_effective b
                      join boss_spawn bs on b.id = bs.boss_id
             where bs.map_id = :map_id
               and b.is_boss = true
@@ -35,7 +35,7 @@ class MapOfTarkovQuery:
                 name_ja,
                 normalized_name,
                 parent_boss_id
-            from bosses
+            from boss_definitions_effective
             where parent_boss_id = any(:boss_ids)
             order by sort_order;
         """

@@ -27,6 +27,47 @@ create table if not exists bosses (
     update_time timestamptz default now()
 );
 
+create table if not exists boss_manual_details (
+    boss_id text primary key references bosses(id) on delete cascade,
+    name_ko text,
+    name_ja text,
+    is_boss boolean,
+    parent_boss_id text,
+    faction text,
+    health_image text,
+    guide_en text,
+    guide_ko text,
+    guide_ja text,
+    sort_order integer
+);
+
+create or replace view boss_definitions_effective as
+select b.id,
+       b.name_en,
+       coalesce(m.name_ko, b.name_ko) as name_ko,
+       coalesce(m.name_ja, b.name_ja) as name_ja,
+       m.is_boss,
+       m.parent_boss_id,
+       m.faction,
+       b.image,
+       b.normalized_name,
+       b.health_total,
+       m.health_image,
+       b.head_hp,
+       b.thorax_hp,
+       b.stomach_hp,
+       b.left_arm_hp,
+       b.right_arm_hp,
+       b.left_leg_hp,
+       b.right_leg_hp,
+       m.guide_en,
+       m.guide_ko,
+       m.guide_ja,
+       m.sort_order,
+       b.update_time
+from bosses b
+left join boss_manual_details m on m.boss_id = b.id;
+
 create table if not exists boss_spawn (
     boss_id text,
     map_id text,

@@ -8,7 +8,7 @@ class BossQuery:
                 name_ja,
                 parent_boss_id,
                 normalized_name
-            from bosses b
+            from boss_definitions_effective b
             where b.is_boss = true
             order by b.sort_order;
         """
@@ -17,7 +17,7 @@ class BossQuery:
     def boss_id_sql():
         return """
             select id
-            from bosses
+            from boss_definitions_effective
             where normalized_name = :normalized_name;
         """
 
@@ -45,7 +45,7 @@ class BossQuery:
                 guide_en,
                 guide_ko,
                 guide_ja
-            from bosses
+            from boss_definitions_effective
             where normalized_name = :normalized_name;
         """
 
@@ -79,7 +79,7 @@ class BossQuery:
     def boss_follower_sql():
         return """
             select id
-            from bosses
+            from boss_definitions_effective
             where parent_boss_id = :boss_id;
             """
 
@@ -107,7 +107,7 @@ class BossQuery:
                 guide_en,
                 guide_ko,
                 guide_ja
-            from bosses
+            from boss_definitions_effective
             where id = any(:boss_ids)
             order by sort_order;
             """

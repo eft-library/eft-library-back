@@ -583,7 +583,7 @@ class ItemService:
                            bi.quantity,
                            bi.sort_order
                     from boss_item bi
-                             join bosses b on bi.boss_id = b.id
+                             join boss_definitions_effective b on bi.boss_id = b.id
                     where bi.item_id = :item_id
                     order by b.sort_order nulls last, bi.sort_order nulls last, b.name_en;
                     """
