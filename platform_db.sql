@@ -471,6 +471,13 @@ create index if not exists idx_items_category on items(category);
 create index if not exists idx_items_normalized_name on items(normalized_name);
 create index if not exists idx_items_update_time on items(update_time desc);
 
+create table if not exists item_manual_details (
+    item_id text primary key references items(id) on delete cascade,
+    memo_ko text,
+    memo_en text,
+    memo_ja text
+);
+
 -- 상인 판매 상품: id는 내부 식별자, source_offer_id는 수집 원천의 상품 식별자이다.
 -- 같은 원천 상품도 게임 모드 및 시즌별로 별도의 내부 id를 사용한다.
 -- source_offer_id: 교환은 barter:원천ID, 구매는 purchase:안정적식별값을 사용한다.

@@ -1,4 +1,4 @@
-from sqlalchemy import BOOLEAN, Column, INTEGER, NUMERIC, TEXT, TIMESTAMP
+from sqlalchemy import BOOLEAN, Column, ForeignKey, INTEGER, NUMERIC, TEXT, TIMESTAMP
 from database import Database
 
 
@@ -16,10 +16,16 @@ class Item(Database.Base):
     width = Column(INTEGER)
     height = Column(INTEGER)
     image = Column(TEXT)
+    update_time = Column(TIMESTAMP)
+
+
+class ItemManualDetail(Database.Base):
+    __tablename__ = "item_manual_details"
+
+    item_id = Column(TEXT, ForeignKey("items.id", ondelete="CASCADE"), primary_key=True)
     memo_ko = Column(TEXT)
     memo_en = Column(TEXT)
     memo_ja = Column(TEXT)
-    update_time = Column(TIMESTAMP)
 
 
 class ItemPenalty(Database.Base):

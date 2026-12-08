@@ -6,6 +6,7 @@ from api.item.models import (
     ConsumableStimEffect,
     ItemPenalty,
     Item,
+    ItemManualDetail,
     MeleeItem,
     ProtectionItem,
     StorageGrid,
@@ -81,7 +82,7 @@ class ItemService:
     ]
 
     @staticmethod
-    def _serialize_item_base(item: Item):
+    def _serialize_item_base(item: Item, manual_detail: ItemManualDetail | None):
         return {
             "id": item.id,
             "parent_category": item.parent_category,
@@ -94,9 +95,9 @@ class ItemService:
             "width": item.width,
             "height": item.height,
             "image": item.image,
-            "memo_ko": item.memo_ko,
-            "memo_en": item.memo_en,
-            "memo_ja": item.memo_ja,
+            "memo_ko": manual_detail.memo_ko if manual_detail else None,
+            "memo_en": manual_detail.memo_en if manual_detail else None,
+            "memo_ja": manual_detail.memo_ja if manual_detail else None,
         }
 
     @staticmethod
@@ -809,16 +810,18 @@ class ItemService:
         """
         try:
             with Database.SessionLocal() as s:
-                item = (
-                    s.query(Item)
+                row = (
+                    s.query(Item, ItemManualDetail)
+                    .outerjoin(ItemManualDetail, ItemManualDetail.item_id == Item.id)
                     .filter(Item.normalized_name == normalized_name)
                     .first()
                 )
 
-                if item is None:
+                if row is None:
                     return None
 
-                result = ItemService._serialize_item_base(item)
+                item, manual_detail = row
+                result = ItemService._serialize_item_base(item, manual_detail)
 
                 penalties = (
                     s.query(ItemPenalty)
