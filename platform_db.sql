@@ -2872,6 +2872,7 @@ create table if not exists task_manual_objective_overrides (
     description_ja text,
     is_use boolean,
     update_time timestamptz default now(),
+    sort_order integer,
     primary key (task_id, objective_id)
 );
 
@@ -2920,7 +2921,7 @@ select base.objective_id,
        base.count,
        base.found_in_raid,
        base.optional,
-       base.sort_order,
+       coalesce(o.sort_order, base.sort_order) as sort_order,
        greatest(base.update_time, o.update_time) as update_time,
        coalesce(o.is_use, true) as is_use
 from (
