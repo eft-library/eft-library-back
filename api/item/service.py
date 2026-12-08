@@ -407,7 +407,7 @@ class ItemService:
                              join trader_barters tb on bri.barter_id = tb.id
                              left join traders t on tb.trader_id = t.id
                              left join barter_required_items req on tb.id = req.barter_id
-                             left join items i on req.item_id = i.id
+                             left join item_definitions_effective i on req.item_id = i.id
                     where bri.item_id = :item_id
                     order by t.sort_order nulls last, tb.trader_level, tb.id, i.name_en nulls last;
                     """
@@ -445,7 +445,7 @@ class ItemService:
                              join trader_barters tb on target_req.barter_id = tb.id
                              left join traders t on tb.trader_id = t.id
                              left join barter_reward_items reward on tb.id = reward.barter_id
-                             left join items i on reward.item_id = i.id
+                             left join item_definitions_effective i on reward.item_id = i.id
                     where target_req.item_id = :item_id
                     order by t.sort_order nulls last, tb.trader_level, tb.id, i.name_en nulls last;
                     """
@@ -513,7 +513,7 @@ class ItemService:
                              join hideout_levels hl on hc.hideout_level_id = hl.id
                              join hideout_master hm on hl.master_id = hm.id
                              left join hideout_craft_require_items req on hc.id = req.craft_id
-                             left join items i on req.item_id = i.id
+                             left join item_definitions_effective i on req.item_id = i.id
                     where hc.reward_item_id = :item_id
                        or exists (
                            select 1
@@ -607,7 +607,7 @@ class ItemService:
                            i.width as weapon_width,
                            i.height as weapon_height
                     from weapon_allowed_ammo waa
-                             join items i on waa.item_id = i.id
+                             join item_definitions_effective i on waa.item_id = i.id
                     where waa.ammo_item_id = :item_id
                     order by i.name_en;
                     """
@@ -631,7 +631,7 @@ class ItemService:
                            i.width as weapon_width,
                            i.height as weapon_height
                     from weapon_items wi
-                             join items i on wi.item_id = i.id
+                             join item_definitions_effective i on wi.item_id = i.id
                     where wi.default_ammo_item_id = :item_id
                     order by i.name_en;
                     """

@@ -60,7 +60,7 @@ def get_rewards(session, season_id):
     rows = session.execute(text('''select r.id, r.sort_order, r.unlock_conditions_known,
         jsonb_build_object('id',i.id,'name_en',i.name_en,'name_ko',i.name_ko,'name_ja',i.name_ja,
         'image',i.image,'normalized_name',i.normalized_name,'category',i.category) as item
-        from kord_breach_rewards r join items i on i.id=r.item_id
+        from kord_breach_rewards r join item_definitions_effective i on i.id=r.item_id
         where r.season_id=:season order by r.sort_order,r.id'''), {'season':season_id}).mappings().all()
     conditions = session.execute(text('''select c.*, q.id as registered_quest_id, q.name_en,q.name_ko,q.name_ja,
         q.normalized_name,q.min_player_level from kord_breach_reward_conditions c

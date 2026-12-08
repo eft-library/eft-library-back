@@ -7,7 +7,7 @@ from util.http_exceptions import HttpError
 
 
 def calculate_configuration(session, request):
-    weapon = session.execute(text(f'''select w.* from weapon_items w join items i on i.id=w.item_id
+    weapon = session.execute(text(f'''select w.* from weapon_items w join item_definitions_effective i on i.id=w.item_id
         where w.item_id=:id and {WEAPON_CONDITION}'''), {'id':request.weapon_item_id}).mappings().one_or_none()
     if weapon is None:
         raise HttpError.MODDING_WEAPON_NOT_FOUND.exception()
@@ -17,7 +17,7 @@ def calculate_configuration(session, request):
     def rows(table, key='item_id', selected=ids):
         query = text(f'select * from {table} where {key} in :ids').bindparams(bindparam('ids', expanding=True))
         return [dict(r) for r in session.execute(query, {'ids':selected}).mappings()]
-    items = {r['id']:r for r in rows('items', 'id')}
+    items = {r['id']:r for r in rows('item_definitions_effective', 'id')}
     if any(n.item_id not in items for n in request.nodes) or (request.ammo_item_id and ammo_id not in items):
         raise HttpError.MODDING_ITEM_NOT_FOUND.exception()
     if ammo_id:
@@ -36,7 +36,7 @@ def calculate_configuration(session, request):
         raise HttpError.MODDING_AMMO_NOT_ALLOWED.exception()
     if ammo:
         ammo['initial_speed_mps'] = ballistics.get(ammo_id, {}).get('initial_speed_mps')
-    data = {table:rows(table, 'id' if table == 'items' else 'item_id') for table in (
+    data = {table:rows(table) for table in (
         'item_slots', 'item_category_memberships', 'item_slot_item_filters', 'item_slot_category_filters',
         'item_conflicting_items', 'item_conflicting_categories', 'item_conflicting_slots')}
     data.update(items=list(items.values()), weapon_ids=[request.weapon_item_id])

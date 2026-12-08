@@ -386,7 +386,7 @@ class LiveMapQuery:
                    i.image
             from story_requirement_items sri
                      join story_requirements sr on sri.requirement_id = sr.id
-                     left join items i on sri.item_id = i.id
+                     left join item_definitions_effective i on sri.item_id = i.id
             where sr.story_id = any(:story_ids)
             order by sri.requirement_id, sri.sort_order, i.name_en;
         """
@@ -464,7 +464,7 @@ class LiveMapQuery:
                    i.image
             from story_objective_items soi
                      join story_objectives so on soi.objective_id = so.objective_id
-                     left join items i on soi.item_id = i.id
+                     left join item_definitions_effective i on soi.item_id = i.id
             where so.story_id = any(:story_ids)
             order by soi.objective_id, soi.sort_order, i.name_en;
         """
@@ -482,7 +482,7 @@ class LiveMapQuery:
                    i.image
             from story_objective_reward_items sori
                      join story_objectives so on sori.objective_id = so.objective_id
-                     left join items i on sori.item_id = i.id
+                     left join item_definitions_effective i on sori.item_id = i.id
             where so.story_id = any(:story_ids)
             order by sori.objective_id, sori.sort_order, i.name_en;
         """
@@ -534,7 +534,7 @@ class LiveMapQuery:
                    i.name_ja,
                    i.image
             from story_reward_items sri
-                     left join items i on sri.item_id = i.id
+                     left join item_definitions_effective i on sri.item_id = i.id
             where sri.story_id = any(:story_ids)
             order by sri.story_id, sri.sort_order, i.name_en;
         """
@@ -720,7 +720,7 @@ class LiveMapQuery:
             from live_map_event_objective_items lmeoi
                      join live_map_event_objectives lmeo
                           on lmeoi.objective_id = lmeo.objective_id
-                     left join items i on lmeoi.item_id = i.id
+                     left join item_definitions_effective i on lmeoi.item_id = i.id
             where lmeo.event_id = any(:event_ids)
             order by lmeoi.objective_id, lmeoi.sort_order, i.name_en;
         """
@@ -756,7 +756,7 @@ class LiveMapQuery:
                    i.name_ja,
                    i.image
             from live_map_event_reward_items lmeri
-                     left join items i on lmeri.item_id = i.id
+                     left join item_definitions_effective i on lmeri.item_id = i.id
             where lmeri.event_id = any(:event_ids)
             order by lmeri.event_id, lmeri.sort_order, i.name_en;
         """

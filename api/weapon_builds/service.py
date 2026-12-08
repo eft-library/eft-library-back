@@ -67,7 +67,7 @@ def workspace(session, build):
 def source_warnings(session, content):
     nodes=content['nodes']
     ids=list({n['item_id'] for n in nodes})
-    statement=text('select id from items where id in :ids').bindparams(bindparam('ids',expanding=True))
+    statement=text('select id from item_definitions_effective where id in :ids').bindparams(bindparam('ids',expanding=True))
     current=set(session.execute(statement,{'ids':ids}).scalars())
     statement=text('select item_id,slot_id from item_slots where item_id in :ids').bindparams(bindparam('ids',expanding=True))
     slots=set(tuple(r) for r in session.execute(statement,{'ids':ids}))
@@ -85,11 +85,11 @@ def source_warnings(session, content):
 
 def enrich_nodes(session, content, previous=None):
     ids=list({n['item_id'] for n in content['nodes']})
-    query=text(f'select i.id,{ITEM_JSON} as item from items i where i.id in :ids').bindparams(bindparam('ids',expanding=True))
+    query=text(f'select i.id,{ITEM_JSON} as item from item_definitions_effective i where i.id in :ids').bindparams(bindparam('ids',expanding=True))
     current={r.id:r.item for r in session.execute(query,{'ids':ids})}
     previous_items={n['item_id']:n['item'] for n in (previous or {}).get('nodes',[])}
     root=content['weapon_item_id']
-    valid_root=session.execute(text(f'select 1 from items i where i.id=:id and {WEAPON_CONDITION}'),{'id':root}).scalar_one_or_none()
+    valid_root=session.execute(text(f'select 1 from item_definitions_effective i where i.id=:id and {WEAPON_CONDITION}'),{'id':root}).scalar_one_or_none()
     if valid_root is None and (previous is None or previous['weapon_item_id'] != root):
         raise HttpError.MODDING_WEAPON_NOT_FOUND.exception()
     nodes=[]

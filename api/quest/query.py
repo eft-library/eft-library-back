@@ -197,7 +197,7 @@ class QuestQuery:
                    i.name_ja,
                    i.image
             from task_objective_items_effective qoi
-                     left join items i on qoi.item_id = i.id
+                     left join item_definitions_effective i on qoi.item_id = i.id
             where qoi.quest_id = :quest_id
               and qoi.objective_id in (
                 select objective_id
@@ -219,7 +219,7 @@ class QuestQuery:
                    i.name_ja,
                    i.image
             from task_objective_required_keys_effective qork
-                     left join items i on qork.key_id = i.id
+                     left join item_definitions_effective i on qork.key_id = i.id
             where qork.quest_id = :quest_id
               and qork.objective_id in (
                 select objective_id
@@ -302,7 +302,7 @@ class QuestQuery:
                    i.image as item_image
             from task_finish_reward_offer_unlock_effective qfrou
                      left join traders t on qfrou.trader_id = t.id
-                     left join items i on qfrou.item_id = i.id
+                     left join item_definitions_effective i on qfrou.item_id = i.id
             where qfrou.quest_id = :quest_id
             order by qfrou.sort_order, qfrou.offer_id;
         """
@@ -319,7 +319,7 @@ class QuestQuery:
                    i.name_ja,
                    i.image
             from task_finish_reward_items_effective qfri
-                     left join items i on qfri.item_id = i.id
+                     left join item_definitions_effective i on qfri.item_id = i.id
             where qfri.quest_id = :quest_id
             order by qfri.sort_order, i.name_en;
         """
@@ -338,7 +338,7 @@ class QuestQuery:
                    i.image
             from task_finish_reward_craft_unlocks_effective qfrcu
                      left join hideout_crafts hc on qfrcu.craft_id = hc.id
-                     left join items i on hc.reward_item_id = i.id
+                     left join item_definitions_effective i on hc.reward_item_id = i.id
             where qfrcu.quest_id = :quest_id
             order by qfrcu.sort_order, qfrcu.craft_id;
         """
@@ -381,7 +381,7 @@ class QuestQuery:
             from task_manual_reward_customizations qrc
                      join customization_items ci
                           on qrc.customization_id = ci.customization_id
-                     left join items i on ci.item_id = i.id
+                     left join item_definitions_effective i on ci.item_id = i.id
             where qrc.quest_id = :quest_id
             order by qrc.reward_type, ci.customization_id,
                      ci.sort_order nulls last, ci.item_id;

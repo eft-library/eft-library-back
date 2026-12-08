@@ -36,7 +36,7 @@ class ModdingService:
     @staticmethod
     def require_item(session, item_id, weapon=False):
         condition = 'i.id=:id' + (' and ' + WEAPON_CONDITION if weapon else '')
-        item = session.execute(text(f'select {ITEM_JSON} from items i where {condition}'),
+        item = session.execute(text(f'select {ITEM_JSON} from item_definitions_effective i where {condition}'),
                                {'id': item_id}).scalar_one_or_none()
         if item is None:
             error = HttpError.MODDING_WEAPON_NOT_FOUND if weapon else HttpError.MODDING_ITEM_NOT_FOUND
@@ -53,7 +53,7 @@ class ModdingService:
 
     @staticmethod
     def weapons(session, word, page, page_size):
-        source = f"""from items i
+        source = f"""from item_definitions_effective i
             where {WEAPON_CONDITION} and {SEARCH_CONDITION}
               and exists (select 1 from item_slots s where s.item_id=i.id)"""
         projection = f"""{ITEM_JSON} as item,
@@ -61,7 +61,7 @@ class ModdingService:
             (select count(*) from weapon_preset_links l where l.weapon_item_id=i.id) as preset_count,
             (select jsonb_build_object('id',p.id,'name_en',p.name_en,'name_ko',p.name_ko,
                                       'name_ja',p.name_ja,'image',p.image)
-             from weapon_preset_links l join items p on p.id=l.preset_item_id
+             from weapon_preset_links l join item_definitions_effective p on p.id=l.preset_item_id
              where l.weapon_item_id=i.id and l.is_default_reference) as default_preset"""
         return ModdingService.page(session,source,{'word':word.strip()},projection,page,page_size,'weapons')
 
@@ -80,7 +80,7 @@ class ModdingService:
         if slots:
             for row in session.execute(text(f"""
                 select f.slot_id,f.filter_type,f.sort_order,{ITEM_JSON} as item
-                from item_slot_item_filters f join items i on i.id=f.target_item_id
+                from item_slot_item_filters f join item_definitions_effective i on i.id=f.target_item_id
                 where f.item_id=:id order by f.slot_id,f.filter_type,f.sort_order
             """),params).mappings():
                 slots[row['slot_id']]['filters'][row['filter_type']+'_items'].append(
@@ -94,7 +94,7 @@ class ModdingService:
                     {'sort_order':row['sort_order'],'category':row['category']})
         conflicting_items = [dict(row) for row in session.execute(text(f"""
             select x.sort_order,{ITEM_JSON} as item
-            from item_conflicting_items x join items i on i.id=x.conflicting_item_id
+            from item_conflicting_items x join item_definitions_effective i on i.id=x.conflicting_item_id
             where x.item_id=:id order by x.sort_order
         """),params).mappings()]
         conflicting_categories = [dict(row) for row in session.execute(text(f"""
@@ -113,9 +113,9 @@ class ModdingService:
         """),params).mappings()]
         weapon = session.execute(text("select to_jsonb(w)-'item_id' from weapon_items w where item_id=:id"),params).scalar_one_or_none()
         # weapon_items currently also contains some ammo; never present these as gun stats.
-        is_weapon = session.execute(text(f'select exists(select 1 from items i where i.id=:id and {WEAPON_CONDITION})'),params).scalar_one()
+        is_weapon = session.execute(text(f'select exists(select 1 from item_definitions_effective i where i.id=:id and {WEAPON_CONDITION})'),params).scalar_one()
         ammo = [row[0] for row in session.execute(text(f"""
-            select {ITEM_JSON} from weapon_allowed_ammo a join items i on i.id=a.ammo_item_id
+            select {ITEM_JSON} from weapon_allowed_ammo a join item_definitions_effective i on i.id=a.ammo_item_id
             where a.item_id=:id order by i.name_en nulls last,i.id
         """),params)] if is_weapon else []
         ballistics = session.execute(text("select to_jsonb(b)-'item_id' from item_ballistics b where item_id=:id"),params).scalar_one_or_none()
@@ -143,7 +143,7 @@ class ModdingService:
                     where f.item_id=:owner and f.slot_id=:slot
                     and f.filter_type='{filter_type}' and cm.item_id=i.id)
             )""")
-        source = f'from items i where {conditions[0]} and not {conditions[1]} and {SEARCH_CONDITION}'
+        source = f'from item_definitions_effective i where {conditions[0]} and not {conditions[1]} and {SEARCH_CONDITION}'
         result = ModdingService.page(session,source,{'owner':item_id,'slot':slot_id,'word':word.strip()},
                                      f'{ITEM_JSON} as item',page,page_size,'candidates')
         return {'item_id':item_id,'slot_id':slot_id,'validation_scope':'slot_filters_only',**result}
@@ -152,7 +152,7 @@ class ModdingService:
     def weapon_presets(session, weapon_id, page, page_size):
         ModdingService.require_item(session,weapon_id,weapon=True)
         params={'id':weapon_id}
-        source='from weapon_preset_links l join item_presets p on p.preset_item_id=l.preset_item_id join items i on i.id=p.preset_item_id where l.weapon_item_id=:id'
+        source='from weapon_preset_links l join item_presets p on p.preset_item_id=l.preset_item_id join item_definitions_effective i on i.id=p.preset_item_id where l.weapon_item_id=:id'
         total=session.execute(text('select count(*) '+source),params).scalar_one()
         rows=session.execute(text(f"""select {ITEM_JSON} as item,{PRESET_COLUMNS},
             jsonb_build_object('is_listed',l.is_listed,'is_default_reference',l.is_default_reference,
@@ -166,12 +166,12 @@ class ModdingService:
     def preset_detail(session, preset_id):
         params={'id':preset_id}
         preset=session.execute(text(f"""select {ITEM_JSON} as item,{PRESET_COLUMNS}
-            from item_presets p join items i on i.id=p.preset_item_id where p.preset_item_id=:id"""),params).mappings().one_or_none()
+            from item_presets p join item_definitions_effective i on i.id=p.preset_item_id where p.preset_item_id=:id"""),params).mappings().one_or_none()
         if preset is None:
             raise HttpError.MODDING_PRESET_NOT_FOUND.exception()
         components=[dict(row) for row in session.execute(text(f"""
             select x.component_index,x.quantity,x.attributes,{ITEM_JSON} as item
-            from item_preset_components x join items i on i.id=x.item_id
+            from item_preset_components x join item_definitions_effective i on i.id=x.item_id
             where x.preset_item_id=:id order by x.component_index
         """),params).mappings()]
         links=[dict(row) for row in session.execute(text("""

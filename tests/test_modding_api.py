@@ -30,7 +30,11 @@ class ModdingApiTest(unittest.TestCase):
         cls.addClassCleanup(cls.engine.dispose)
         source = (Path(__file__).parents[1]/'platform_db.sql').read_text()
         with cls.engine.begin() as conn:
-            for name in ('items','weapon_items','weapon_allowed_ammo'):
+            conn.exec_driver_sql(source[
+                source.index("-- Item definitions and shared identities"):
+                source.index("-- 상인 판매 상품")
+            ])
+            for name in ('weapon_items','weapon_allowed_ammo'):
                 conn.exec_driver_sql(re.search(rf'create table if not exists {name}\s*\(.*?\n\);',source,re.S).group())
         raw = cls.engine.raw_connection()
         try:

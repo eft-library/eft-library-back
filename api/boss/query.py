@@ -70,7 +70,7 @@ class BossQuery:
                 i.height,
                 i.image
             from boss_item bi
-                    left join items i on bi.item_id = i.id
+                    left join item_definitions_effective i on bi.item_id = i.id
             where bi.boss_id = :boss_id
             order by sort_order;
             """
@@ -125,7 +125,7 @@ class BossQuery:
                 i.height,
                 i.image
             from boss_item bi
-                     left join items i on bi.item_id = i.id
+                     left join item_definitions_effective i on bi.item_id = i.id
             where bi.boss_id = any(:boss_ids)
             order by bi.boss_id, sort_order;
             """

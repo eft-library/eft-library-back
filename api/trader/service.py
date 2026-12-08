@@ -64,7 +64,7 @@ class TraderService:
             params["offer_id"] = offer_id
         if word.strip():
             conditions.append("""exists (
-                select 1 from trader_offer_rewards rw join items i on i.id = rw.item_id
+                select 1 from trader_offer_rewards rw join item_definitions_effective i on i.id = rw.item_id
                 where rw.offer_id = o.id and (
                     strpos(lower(coalesce(i.name_en, '')), lower(:word)) > 0 or
                     strpos(lower(coalesce(i.name_ko, '')), lower(:word)) > 0 or
@@ -100,7 +100,7 @@ class TraderService:
                 statement = text(f"""
                     select d.offer_id, d.quantity, i.id, i.name_en, i.name_ko,
                            i.name_ja, i.normalized_name, i.image, i.width, i.height
-                    from {table} d join items i on i.id = d.item_id
+                    from {table} d join item_definitions_effective i on i.id = d.item_id
                     where d.offer_id in :ids
                     order by d.sort_order nulls last, d.item_id
                 """).bindparams(bindparam("ids", expanding=True))

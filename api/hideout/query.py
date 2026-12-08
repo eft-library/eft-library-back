@@ -23,7 +23,7 @@ class HideoutQuery:
             from hideout_item_require hir
                      join hideout_levels hl on hir.hideout_level_id = hl.id
                      join hideout_master hm on hl.master_id = hm.id
-                     left join items i on hir.item_id = i.id
+                     left join item_definitions_effective i on hir.item_id = i.id
             order by i.name_en nulls last,
                      hir.item_id,
                      hir.in_raid,
@@ -143,7 +143,7 @@ class HideoutQuery:
                    i.height,
                    i.normalized_name
             from hideout_item_require hir
-                     left join items i on hir.item_id = i.id
+                     left join item_definitions_effective i on hir.item_id = i.id
             where hir.hideout_level_id = any(:level_ids)
             order by hir.hideout_level_id, i.name_en nulls last, hir.id;
         """
@@ -213,7 +213,7 @@ class HideoutQuery:
                    i.height,
                    i.normalized_name
             from hideout_crafts hc
-                     left join items i on hc.reward_item_id = i.id
+                     left join item_definitions_effective i on hc.reward_item_id = i.id
             where hc.hideout_level_id = any(:level_ids)
             order by hc.hideout_level_id, i.name_en nulls last, hc.id;
         """
@@ -233,7 +233,7 @@ class HideoutQuery:
                    i.height,
                    i.normalized_name
             from hideout_craft_require_items hcri
-                     left join items i on hcri.item_id = i.id
+                     left join item_definitions_effective i on hcri.item_id = i.id
             where hcri.craft_id = any(:craft_ids)
             order by hcri.craft_id, i.name_en nulls last, hcri.id;
         """

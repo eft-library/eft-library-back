@@ -48,7 +48,7 @@ class PrestigeQuery:
                    i.normalized_name, i.name_en, i.name_ko, i.name_ja, i.image
             from prestige_condition_items pci
                      join prestige_conditions pc on pci.condition_id = pc.id
-                     left join items i on pci.item_id = i.id
+                     left join item_definitions_effective i on pci.item_id = i.id
             where pc.prestige_id = any(:prestige_ids)
             order by pci.condition_id, pci.sort_order nulls last, pci.item_id;
         """
@@ -82,7 +82,7 @@ class PrestigeQuery:
                    pri.attributes, pri.sort_order,
                    i.normalized_name, i.name_en, i.name_ko, i.name_ja, i.image
             from prestige_reward_items pri
-                     left join items i on pri.item_id = i.id
+                     left join item_definitions_effective i on pri.item_id = i.id
             where pri.prestige_id = any(:prestige_ids)
             order by pri.prestige_id, pri.sort_order nulls last, pri.item_id;
         """
@@ -119,7 +119,7 @@ class PrestigeQuery:
             from customization_items ci
                      join prestige_reward_customizations prc
                           on ci.customization_id = prc.customization_id
-                     left join items i on ci.item_id = i.id
+                     left join item_definitions_effective i on ci.item_id = i.id
             where prc.prestige_id = any(:prestige_ids)
             order by ci.customization_id, ci.sort_order nulls last, ci.item_id;
         """

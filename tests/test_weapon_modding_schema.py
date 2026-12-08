@@ -31,9 +31,12 @@ class WeaponModdingSchemaTest(unittest.TestCase):
         cls.schema = (ROOT / 'platform_db.sql').read_text()
         cls.migration = (ROOT / 'sql/migrations/20261110_weapon_modding.sql').read_text()
         with cls.engine.begin() as conn:
-            for name in ('items', 'weapon_items'):
-                ddl = re.search(rf'create table if not exists {name}\s*\(.*?\n\);', cls.schema, re.S).group()
-                conn.exec_driver_sql(ddl)
+            conn.exec_driver_sql(cls.schema[
+                cls.schema.index("-- Item definitions and shared identities"):
+                cls.schema.index("-- 상인 판매 상품")
+            ])
+            ddl = re.search(r'create table if not exists weapon_items\s*\(.*?\n\);', cls.schema, re.S).group()
+            conn.exec_driver_sql(ddl)
             conn.exec_driver_sql("insert into items(id,name_en) values ('existing','Preserved')")
         raw = cls.engine.raw_connection()
         try:
@@ -65,16 +68,18 @@ class WeaponModdingSchemaTest(unittest.TestCase):
 
     def test_migration_is_additive_repeatable_and_matches_authoritative_schema(self):
         self.assertEqual(self.conn.exec_driver_sql("select name_en from items where id='existing'").scalar_one(), 'Preserved')
+        # The item split migration subsequently moves these foreign keys to item_identities.
+        migrated = self.migration.replace('references items(id)', 'references item_identities(id)')
         for table in TABLES:
             pattern = rf'create table if not exists {table}\s*\(.*?\n\);'
             self.assertEqual(re.search(pattern,self.schema,re.S).group(),
-                             re.search(pattern,self.migration,re.S).group())
+                             re.search(pattern,migrated,re.S).group())
             self.assertIsNotNone(self.conn.execute(text('select to_regclass(:name)'), {'name':table}).scalar_one())
         # Check all indexes and COMMENT statements as well, rather than table definitions only.
         start = self.schema.index('-- 총기 모딩 원천 관계.')
         end = self.schema.index('create table if not exists ammo_items (',start)
         block = self.schema[start:end].strip()
-        self.assertIn(block,self.migration)
+        self.assertIn(block,migrated)
 
     def test_multi_level_mounting_path_and_category_conditions(self):
         rows = self.conn.exec_driver_sql("""

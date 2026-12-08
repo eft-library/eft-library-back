@@ -449,8 +449,13 @@ create table if not exists USER_HIDEOUT
     update_time timestamptz default now()
 );
 
+-- Item definitions and shared identities
+create table if not exists item_identities (
+    id text primary key
+);
+
 create table if not exists items (
-    id text primary key,
+    id text primary key references item_identities(id),
     parent_category text,
     category text,
     name_en text,
@@ -472,11 +477,71 @@ create index if not exists idx_items_normalized_name on items(normalized_name);
 create index if not exists idx_items_update_time on items(update_time desc);
 
 create table if not exists item_manual_details (
-    item_id text primary key references items(id) on delete cascade,
+    item_id text primary key references item_identities(id) on delete cascade,
     memo_ko text,
     memo_en text,
     memo_ja text
 );
+
+create table if not exists item_manual_definitions (
+    id text primary key references item_identities(id),
+    parent_category text,
+    category text,
+    name_en text,
+    name_ko text,
+    name_ja text,
+    normalized_name text,
+    weight numeric,
+    width integer,
+    height integer,
+    image text,
+    update_time timestamptz default now()
+);
+create index if not exists idx_item_manual_definitions_normalized_name
+    on item_manual_definitions(normalized_name);
+
+-- Register either source before enforcing the common identity foreign key.
+create or replace function register_item_identity() returns trigger
+language plpgsql as $$
+begin
+    insert into item_identities (id) values (new.id) on conflict do nothing;
+    perform 1 from item_identities where id = new.id for update;
+    if tg_table_name = 'items'
+       and exists (select 1 from item_manual_definitions where id = new.id) then
+        return null;
+    end if;
+    return new;
+end;
+$$;
+
+create or replace function remove_unused_item_identity() returns trigger
+language plpgsql as $$
+begin
+    perform 1 from item_identities where id = old.id for update;
+    delete from item_identities
+    where id = old.id
+      and not exists (select 1 from items where id = old.id)
+      and not exists (select 1 from item_manual_definitions where id = old.id);
+    return old;
+end;
+$$;
+
+create trigger register_automatic_item_identity before insert on items
+    for each row execute function register_item_identity();
+create trigger register_manual_item_identity before insert on item_manual_definitions
+    for each row execute function register_item_identity();
+create trigger remove_unused_automatic_item_identity after delete on items
+    for each row execute function remove_unused_item_identity();
+create trigger remove_unused_manual_item_identity after delete on item_manual_definitions
+    for each row execute function remove_unused_item_identity();
+
+create or replace view item_definitions_effective as
+select id, parent_category, category, name_en, name_ko, name_ja, normalized_name, weight, width, height, image, update_time
+from item_manual_definitions
+union all
+select id, parent_category, category, name_en, name_ko, name_ja, normalized_name, weight, width, height, image, update_time
+from items a
+where not exists (select 1 from item_manual_definitions m where m.id = a.id);
 
 -- 상인 판매 상품: id는 내부 식별자, source_offer_id는 수집 원천의 상품 식별자이다.
 -- 같은 원천 상품도 게임 모드 및 시즌별로 별도의 내부 id를 사용한다.
@@ -521,7 +586,7 @@ create index if not exists idx_trader_offers_season_id on trader_offers(season_i
 create table if not exists trader_offer_costs
 (
     offer_id text not null references trader_offers(id) on delete cascade,
-    item_id text not null references items(id) on delete restrict,
+    item_id text not null references item_identities(id) on delete restrict,
     quantity numeric not null check (quantity > 0),
     sort_order integer,
     primary key (offer_id, item_id)
@@ -532,7 +597,7 @@ create index if not exists idx_trader_offer_costs_item_id on trader_offer_costs(
 create table if not exists trader_offer_rewards
 (
     offer_id text not null references trader_offers(id) on delete cascade,
-    item_id text not null references items(id) on delete restrict,
+    item_id text not null references item_identities(id) on delete restrict,
     quantity integer not null check (quantity > 0),
     sort_order integer,
     primary key (offer_id, item_id)
@@ -729,7 +794,7 @@ create table if not exists item_categories (
 create index if not exists idx_item_categories_parent_id on item_categories(parent_id);
 
 create table if not exists item_category_memberships (
-    item_id text not null references items(id) on delete cascade,
+    item_id text not null references item_identities(id) on delete cascade,
     category_id text not null references item_categories(id) on delete restrict,
     sort_order integer not null check (sort_order >= 0),
     primary key (item_id, category_id)
@@ -740,7 +805,7 @@ create index if not exists idx_item_category_memberships_category_id
 -- 슬롯 소유자는 총기 또는 파츠 등 임의의 items 행일 수 있다.
 -- 슬롯 ID를 전역 유니크로 가정하지 않고 소유 아이템과 함께 식별한다.
 create table if not exists item_slots (
-    item_id text not null references items(id) on delete cascade,
+    item_id text not null references item_identities(id) on delete cascade,
     slot_id text not null,
     name_id text not null,
     name_key text,
@@ -763,7 +828,7 @@ create table if not exists item_slot_item_filters (
     item_id text not null,
     slot_id text not null,
     filter_type text not null check (filter_type in ('allowed', 'excluded')),
-    target_item_id text not null references items(id) on delete restrict,
+    target_item_id text not null references item_identities(id) on delete restrict,
     sort_order integer not null check (sort_order >= 0),
     primary key (item_id, slot_id, filter_type, sort_order),
     foreign key (item_id, slot_id) references item_slots(item_id, slot_id) on delete cascade
@@ -786,8 +851,8 @@ create index if not exists idx_item_slot_category_filters_category
 -- 충돌 배열은 동일 대상 ID가 반복될 수 있으므로 원본 순번으로 식별한다.
 -- 충돌은 원천의 방향대로 저장한다. 역방향 관계를 자동 생성하지 않는다.
 create table if not exists item_conflicting_items (
-    item_id text not null references items(id) on delete cascade,
-    conflicting_item_id text not null references items(id) on delete restrict,
+    item_id text not null references item_identities(id) on delete cascade,
+    conflicting_item_id text not null references item_identities(id) on delete restrict,
     sort_order integer not null check (sort_order >= 0),
     primary key (item_id, sort_order)
 );
@@ -795,7 +860,7 @@ create index if not exists idx_item_conflicting_items_reverse
     on item_conflicting_items(conflicting_item_id, item_id);
 
 create table if not exists item_conflicting_slots (
-    item_id text not null references items(id) on delete cascade,
+    item_id text not null references item_identities(id) on delete cascade,
     conflicting_slot_id text not null,
     sort_order integer not null check (sort_order >= 0),
     primary key (item_id, sort_order)
@@ -806,7 +871,7 @@ comment on column item_conflicting_slots.conflicting_slot_id is
     '원본 conflictingSlotIds 값. 원천 슬롯 목록에 없는 ID도 있어 대상 슬롯 FK를 두지 않는다. 소유 슬롯을 추정하지 않는다.';
 
 create table if not exists item_conflicting_categories (
-    item_id text not null references items(id) on delete cascade,
+    item_id text not null references item_identities(id) on delete cascade,
     category_id text not null references item_categories(id) on delete restrict,
     sort_order integer not null check (sort_order >= 0),
     primary key (item_id, sort_order)
@@ -817,7 +882,7 @@ create index if not exists idx_item_conflicting_categories_reverse
 -- 파츠 원천 성능. 총기 기본 제원은 weapon_items, 프리셋 완성 제원은 item_presets에 둔다.
 -- 계산식/단위 변환/누적 결과를 저장하지 않는다. NULL을 0으로 바꾸지 않는다.
 create table if not exists item_mod_properties (
-    item_id text primary key references items(id) on delete cascade,
+    item_id text primary key references item_identities(id) on delete cascade,
     properties_type text not null,
     ergonomics numeric,
     recoil_modifier numeric,
@@ -844,8 +909,8 @@ comment on column item_mod_properties.zoom_levels is
 -- 프리셋도 원천 items의 아이템이다. 이름/이미지/무게는 items에서 재사용한다.
 -- 원천에는 방어구 프리셋도 있어 마스터는 item_presets로 명명한다.
 create table if not exists item_presets (
-    preset_item_id text primary key references items(id) on delete cascade,
-    base_item_id text not null references items(id) on delete restrict,
+    preset_item_id text primary key references item_identities(id) on delete cascade,
+    base_item_id text not null references item_identities(id) on delete restrict,
     is_default boolean,
     ergonomics numeric,
     recoil_vertical numeric,
@@ -883,7 +948,7 @@ create index if not exists idx_weapon_preset_links_sort
 create table if not exists item_preset_components (
     preset_item_id text not null references item_presets(preset_item_id) on delete cascade,
     component_index integer not null check (component_index >= 0),
-    item_id text not null references items(id) on delete restrict,
+    item_id text not null references item_identities(id) on delete restrict,
     quantity integer not null check (quantity > 0),
     attributes jsonb check (jsonb_typeof(attributes) = 'object'),
     primary key (preset_item_id, component_index)
@@ -1218,7 +1283,7 @@ CREATE INDEX if not exists idx_progress_item_type ON progress_item (progress_typ
 
 -- 원천 성능 값: 비율 변환 없이 저장한다. 기존 아이템/파츠 성능은 재사용한다.
 create table if not exists item_ballistics (
-    item_id text primary key references items(id) on delete cascade,
+    item_id text primary key references item_identities(id) on delete cascade,
     properties_type text not null,
     center_of_impact numeric,
     deviation_curve numeric,
@@ -1241,7 +1306,7 @@ create table if not exists kord_breach_reward_snapshots (
 create table if not exists kord_breach_rewards (
     season_id text not null references kord_breach_reward_snapshots(season_id) on delete cascade,
     id text not null,
-    item_id text not null references items(id) on delete restrict,
+    item_id text not null references item_identities(id) on delete restrict,
     sort_order integer not null check (sort_order >= 0),
     unlock_conditions_known boolean not null,
     primary key (season_id, id),
