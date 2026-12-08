@@ -104,7 +104,21 @@ sequenceDiagram
 - 기존 API 주소(`/v3/...` 포함)는 유지합니다. 환경변수·Redis 키·쿠키와 기존 마이그레이션 파일명도 유지합니다. 레거시 구현은 정규화 스키마 구현과 분리합니다.
 - `DB.sql`과 `DataBaseConnector`는 레거시 영역입니다. `Vector.sql`은 과거 RAG 관련 정의이며 현재 플랫폼 스키마의 기준이 아닙니다.
 
-기존 DB 변경용 SQL은 [sql/migrations](sql/migrations)에 있습니다. 배포 전 기능별 문서에서 필요한 SQL과 적용 순서를 확인합니다. `platform_db.sql`은 현재 구조를 정의하는 파일이며, 전체 파일을 기존 DB에 재실행하는 방식으로 마이그레이션하지 않습니다.
+기존 DB에는 [sql/migrations](sql/migrations)에서 해당 환경에 아직 적용되지 않은 변경 SQL을 순서대로 실행합니다. 새 DB의 현재 구조는 [platform_db.sql](platform_db.sql)을 기준으로 합니다. 이전 스키마와 전환 전 조회는 [sql/history](sql/history)에서 찾을 수 있습니다.
+
+### 퀘스트 저장 구조 전환
+
+| 순서 | SQL | 변경 내용 |
+| --- | --- | --- |
+| 1 | [태스크 테이블 추가](sql/migrations/20261130_task_tables.sql) | 자동·수동 저장 테이블 생성 |
+| 2 | [스킬 보상 번역 제약 수정](sql/migrations/20261130_task_tables_allow_missing_skill_translations.sql) | 한·일 이름에 `NULL` 허용 |
+| 3 | [기존 데이터 복사](sql/migrations/20261130_task_tables_backfill.sql) | 퀘스트·목표·관계·보상과 기획자 편집값 이관 |
+| 4 | [서비스 조회 뷰 생성](sql/migrations/20261208_task_effective_views.sql) | 자동 행과 수동 행을 합쳐 조회 |
+| 5 | [수동 목표 맵 우선 적용](sql/migrations/20261208_task_objective_maps_manual_precedence.sql) | 수동 맵이 있는 목표의 맵 목록 교체 |
+| 6 | [기존 퀘스트 테이블 정리](sql/migrations/20261208_task_retire_legacy_quests.sql) | 이관 검사 후 기존 테이블 삭제. 이미지 작업 뷰와 커스터마이징 보상 유지 |
+| 7 | [수동 커스터마이징 보상 테이블 이름 변경](sql/migrations/20261208_task_reward_customizations_rename.sql) | 백엔드 배포와 같은 작업으로 이름 전환. 다음 Airflow 덤프 전에 목록 갱신 |
+
+[퀘스트 분리 미리보기](sql/history/quest_split_preview.sql)는 기존 `quests` 계열이 있는 DB에서 사용했던 조회용 SQL입니다.
 
 상세 개발 규칙은 [AGENTS.md](AGENTS.md)를 따릅니다.
 
@@ -123,9 +137,9 @@ sequenceDiagram
 ├── util/                   # Kafka, 미들웨어, 위치 소켓·인증, 로그
 ├── docs/                   # API 계약·프런트엔드 연동·운영 문서
 ├── sql/migrations/         # 기존 DB 변경용 SQL
+├── sql/history/            # 이전 스키마와 전환 전 조회
 ├── tests/                  # V3 회귀·통합 테스트
 ├── platform_db.sql         # 현재 스키마
-├── DB.sql                  # 레거시 스키마 참고
 └── restart.sh              # 기존 운영 실행·중지 스크립트
 ```
 

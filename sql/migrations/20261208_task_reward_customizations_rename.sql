@@ -1,0 +1,18 @@
+BEGIN;
+
+ALTER TABLE quest_reward_customizations
+    RENAME TO task_manual_reward_customizations;
+
+ALTER TABLE task_manual_reward_customizations
+    RENAME CONSTRAINT quest_reward_customizations_pkey TO task_manual_reward_customizations_pkey;
+ALTER TABLE task_manual_reward_customizations
+    RENAME CONSTRAINT quest_reward_customizations_reward_type_check TO task_manual_reward_customizations_reward_type_check;
+ALTER TABLE task_manual_reward_customizations
+    RENAME CONSTRAINT fk_quest_reward_customizations_customization TO fk_task_manual_reward_customizations_customization;
+
+ALTER INDEX idx_quest_reward_customizations_customization
+    RENAME TO idx_task_manual_reward_customizations_customization;
+ALTER INDEX idx_quest_reward_customizations_type
+    RENAME TO idx_task_manual_reward_customizations_type;
+
+COMMIT;

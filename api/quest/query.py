@@ -359,7 +359,7 @@ class QuestQuery:
                    c.customization_type_name_en,
                    c.customization_type_name_ko,
                    c.customization_type_name_ja
-            from quest_reward_customizations qrc
+            from task_manual_reward_customizations qrc
                      join customizations c on qrc.customization_id = c.id
             where qrc.quest_id = :quest_id
             order by qrc.reward_type, qrc.sort_order nulls last,
@@ -378,7 +378,7 @@ class QuestQuery:
                    i.name_ko,
                    i.name_ja,
                    i.image
-            from quest_reward_customizations qrc
+            from task_manual_reward_customizations qrc
                      join customization_items ci
                           on qrc.customization_id = ci.customization_id
                      left join items i on ci.item_id = i.id

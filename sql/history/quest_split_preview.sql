@@ -1,3 +1,4 @@
+-- task 전환 전에 사용한 조회로, 기존 quests 계열이 있는 DB에서만 실행한다.
 -- 퀘스트 분리 미리보기. 모든 결과는 같은 읽기 전용 스냅샷을 사용한다.
 -- 접두사는 수동 등록 후보를 찾는 기준이다. 별도 ID는 이 결과와 대조한다.
 begin transaction isolation level repeatable read read only;
