@@ -65,7 +65,7 @@ class LiveMapPointDetail(Database.Base):
 
 
 class LiveMapStaticPoint(Database.Base):
-    __tablename__ = "live_map_static_points"
+    __tablename__ = "live_map_static_points_effective"
 
     id = Column(String, primary_key=True)
     map_id = Column(String)

@@ -4,15 +4,9 @@ CREATE EXTENSION IF NOT EXISTS ltree;
 create table if not exists bosses (
     id text primary key,
     name_en text,
-    name_ko text,
-    name_ja text,
-    is_boss boolean,
-    parent_boss_id text,
-    faction text,
     image text,
     normalized_name text,
     health_total integer,
-    health_image text,
     head_hp integer,
     thorax_hp integer,
     stomach_hp integer,
@@ -20,10 +14,6 @@ create table if not exists bosses (
     right_arm_hp integer,
     left_leg_hp integer,
     right_leg_hp integer,
-    guide_en text,
-    guide_ko text,
-    guide_ja text,
-    sort_order integer,
     update_time timestamptz default now()
 );
 
@@ -44,8 +34,8 @@ create table if not exists boss_manual_details (
 create or replace view boss_definitions_effective as
 select b.id,
        b.name_en,
-       coalesce(m.name_ko, b.name_ko) as name_ko,
-       coalesce(m.name_ja, b.name_ja) as name_ja,
+       m.name_ko,
+       m.name_ja,
        m.is_boss,
        m.parent_boss_id,
        m.faction,
@@ -1840,6 +1830,42 @@ create index if not exists idx_live_map_static_points_map_category on live_map_s
 create index if not exists idx_live_map_static_points_floor_id on live_map_static_points(floor_id);
 create index if not exists idx_live_map_static_points_is_use on live_map_static_points(is_use);
 create index if not exists idx_live_map_static_points_map_sort on live_map_static_points(map_id, floor_id, category, sort_order, name_en);
+
+create table if not exists live_map_manual_static_points
+(
+    id text primary key,
+    map_id text,
+    floor_id text,
+    category text,
+    name_en text,
+    name_ko text,
+    name_ja text,
+    description_en text,
+    description_ko text,
+    description_ja text,
+    image text,
+    x numeric,
+    z numeric,
+    metadata jsonb,
+    is_use boolean default false,
+    sort_order integer,
+    update_time timestamptz default now()
+);
+create index if not exists idx_live_map_manual_static_map_id on live_map_manual_static_points(map_id);
+create index if not exists idx_live_map_manual_static_category on live_map_manual_static_points(category);
+create index if not exists idx_live_map_manual_static_map_category on live_map_manual_static_points(map_id, category);
+create index if not exists idx_live_map_manual_static_floor_id on live_map_manual_static_points(floor_id);
+create index if not exists idx_live_map_manual_static_is_use on live_map_manual_static_points(is_use);
+create index if not exists idx_live_map_manual_static_map_sort on live_map_manual_static_points(map_id, floor_id, category, sort_order, name_en);
+
+-- Service reads keep the same point ID and prefer the manually placed point.
+create or replace view live_map_static_points_effective as
+select id, map_id, floor_id, category, name_en, name_ko, name_ja, description_en, description_ko, description_ja, image, x, z, metadata, is_use, sort_order, update_time
+from live_map_manual_static_points
+union all
+select id, map_id, floor_id, category, name_en, name_ko, name_ja, description_en, description_ko, description_ja, image, x, z, metadata, is_use, sort_order, update_time
+from live_map_static_points a
+where not exists (select 1 from live_map_manual_static_points m where m.id = a.id);
 
 create table if not exists live_map_btr_routes
 (

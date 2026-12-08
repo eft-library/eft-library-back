@@ -80,7 +80,7 @@ class LiveMapQuery:
             from live_map_btr_route_stops brs
                      join live_map_btr_routes br
                           on brs.route_id = br.id
-                     join live_map_static_points sp
+                     join live_map_static_points_effective sp
                           on brs.static_point_id = sp.id
                          and sp.map_id = br.map_id
                          and sp.category = 'btr_stop'
