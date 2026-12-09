@@ -17,6 +17,7 @@ class DataBaseConnector:
         host=os.getenv("DB_HOST"),
         database=os.getenv("DB_NAME"),
         port=os.getenv("DB_PORT"),
+        query={"application_name": "eft-backend-legacy"},
     )
 
     engine = create_engine(
@@ -44,6 +45,7 @@ class Database:
         host=os.getenv("DB_HOST"),
         database=os.getenv("V3_DB_NAME"),
         port=os.getenv("DB_PORT"),
+        query={"application_name": "eft-backend"},
     )
 
     engine = create_engine(
