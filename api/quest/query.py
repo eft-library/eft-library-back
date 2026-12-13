@@ -185,6 +185,23 @@ class QuestQuery:
         """
 
     @staticmethod
+    def quest_objective_live_map_points_sql():
+        return """
+            select distinct on (p.quest_id, p.objective_id)
+                   p.quest_id,
+                   p.objective_id,
+                   p.id as point_id,
+                   m.normalized_name as map,
+                   count(*) over (partition by p.quest_id, p.objective_id) as point_count
+            from live_map_points p
+            join maps m on m.id = p.map_id
+            where p.quest_id = any(:quest_ids)
+              and p.objective_id is not null
+              and nullif(btrim(m.normalized_name), '') is not null
+            order by p.quest_id, p.objective_id, p.id;
+        """
+
+    @staticmethod
     def quest_objective_items_sql():
         return """
             select qoi.objective_id,

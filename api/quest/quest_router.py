@@ -33,7 +33,9 @@ def get_all_quest_detail():
 
 @router.get("/v3/detail/{normalized_name}")
 def get_quest_by_normalized_name(normalized_name: str):
-    quest = QuestService.get_quest_by_normalized_name(normalized_name)
+    quest = QuestService.get_quest_by_normalized_name(
+        normalized_name, include_live_map_points=True
+    )
     if quest is None:
         return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
     return CustomResponse.response(quest, HTTPCode.OK, Message.SUCCESS)

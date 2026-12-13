@@ -65,7 +65,24 @@ class QuestService:
             return None
 
     @staticmethod
-    def get_quest_by_normalized_name(normalized_name: str):
+    def _get_objective_live_map_points(session, quest_ids):
+        rows = session.execute(
+            text(QuestQuery.quest_objective_live_map_points_sql()),
+            {"quest_ids": quest_ids},
+        ).mappings()
+        return {
+            (row["quest_id"], row["objective_id"]): {
+                "id": row["point_id"],
+                "map": row["map"],
+                "count": row["point_count"],
+            }
+            for row in rows
+        }
+
+    @staticmethod
+    def get_quest_by_normalized_name(
+        normalized_name: str, *, include_live_map_points: bool = False, live_map_points=None
+    ):
         try:
             with Database.SessionLocal() as s:
                 quest_result = s.execute(
@@ -77,6 +94,10 @@ class QuestService:
                     return None
 
                 quest_id = quest["id"]
+                if include_live_map_points and live_map_points is None:
+                    live_map_points = QuestService._get_objective_live_map_points(
+                        s, [quest_id]
+                    )
 
                 relations = [
                     dict(row)
@@ -246,6 +267,10 @@ class QuestService:
                         "required_keys": [],
                         "maps": [],
                     }
+                    if live_map_points is not None:
+                        objective_map[objective["objective_id"]]["live_map_point"] = (
+                            live_map_points.get((quest_id, objective["objective_id"]))
+                        )
 
                 for item in objective_items:
                     objective = objective_map.get(item["objective_id"])
@@ -444,10 +469,16 @@ class QuestService:
                         {"trader_normalized_name": trader_normalized_name},
                     ).mappings()
                 ]
+                live_map_points = (
+                    QuestService._get_objective_live_map_points(
+                        s, [quest["id"] for quest in quest_list]
+                    )
+                    if quest_list else {}
+                )
                 quest_detail_list = []
                 for quest in quest_list:
                     quest_detail = QuestService.get_quest_by_normalized_name(
-                        quest["normalized_name"]
+                        quest["normalized_name"], live_map_points=live_map_points
                     )
                     if quest_detail is not None:
                         quest_detail["quest"].pop("guide_en", None)
