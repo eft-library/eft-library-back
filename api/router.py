@@ -23,6 +23,7 @@ from api.live_map.party.router import router as live_map_party_router
 from api.kord_breach import router as kord_breach_router
 from api.deployment_notice import router as deployment_notice_router
 from api.battle_pass import router as battle_pass_router
+from api.achievement import router as achievement_router
 from api.prestige import router as prestige_router
 from api.trader import router as trader_router
 from api.modding import router as modding_router
@@ -54,6 +55,7 @@ api_router.include_router(kord_breach_router.router, prefix="/kord-breach")
 api_router.include_router(deployment_notice_router.router, prefix="/deployment-notice")
 api_router.include_router(battle_pass_router.router, prefix="/battle-pass")
 api_router.include_router(prestige_router.router, prefix="/prestige")
+api_router.include_router(achievement_router.router, prefix="/achievement")
 api_router.include_router(trader_router.router, prefix="/trader")
 api_router.include_router(modding_router.router, prefix="/modding")
 api_router.include_router(weapon_build_router.router, prefix="/modding")
