@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from starlette.middleware.base import BaseHTTPMiddleware
 from util.kafka_producer import produce_message
+from util.api_performance import measure_external
 import logging
 import time
 from dotenv import load_dotenv
@@ -110,6 +111,7 @@ class KafkaProducerMiddleware(BaseHTTPMiddleware):
             "link": path,
             "footprint_time": datetime.now(ZoneInfo("Asia/Seoul")).isoformat(),
         }
-        produce_message(json.dumps(data))
+        with measure_external(kafka=True):
+            produce_message(json.dumps(data))
 
         return response

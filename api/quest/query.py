@@ -69,7 +69,7 @@ class QuestQuery:
         """
 
     @staticmethod
-    def quest_detail_sql():
+    def _quest_detail_select():
         return """
             select q.id,
                    q.normalized_name,
@@ -94,8 +94,27 @@ class QuestQuery:
                    t.image as trader_image
             from task_definitions_effective q
                      left join traders t on q.trader_id = t.id
+        """
+
+    @staticmethod
+    def quest_detail_sql():
+        return f"""
+            {QuestQuery._quest_detail_select()}
             where q.normalized_name = :normalized_name
               and q.is_use is true;
+        """
+
+    @staticmethod
+    def quest_details_by_name_sql():
+        return f"""
+            select detail.*
+            from unnest(cast(:normalized_names as text[])) as names(normalized_name)
+            cross join lateral (
+                {QuestQuery._quest_detail_select()}
+                where q.normalized_name = names.normalized_name
+                  and q.is_use is true
+                limit 1
+            ) detail;
         """
 
     @staticmethod
@@ -115,14 +134,7 @@ class QuestQuery:
     @staticmethod
     def quest_list_by_trader_sql():
         return """
-            select q.id,
-                   q.normalized_name,
-                   q.name_en,
-                   q.name_ko,
-                   q.name_ja,
-                   q.kappa_required,
-                   q.min_player_level,
-                   q.affinity_type
+            select q.id, q.normalized_name
             from task_definitions_effective q
                      join traders t on q.trader_id = t.id
             where t.normalized_name = :trader_normalized_name
@@ -150,7 +162,8 @@ class QuestQuery:
     @staticmethod
     def quest_relations_sql():
         return """
-            select qr.relation_type,
+            select qr.quest_id,
+                   qr.relation_type,
                    qr.sort_order,
                    rq.id as related_quest_id,
                    rq.normalized_name,
@@ -160,7 +173,7 @@ class QuestQuery:
                    rq.affinity_type
             from task_relations_effective qr
                      join task_definitions_effective rq on qr.related_quest_id = rq.id
-            where qr.quest_id = :quest_id
+            where qr.quest_id = any(:quest_ids)
               and rq.is_use is true
             order by qr.relation_type, qr.sort_order, rq.name_en;
         """
@@ -179,7 +192,7 @@ class QuestQuery:
                    optional,
                    sort_order
             from task_objectives_effective
-            where quest_id = :quest_id
+            where quest_id = any(:quest_ids)
               and is_use is true
             order by sort_order, objective_id;
         """
@@ -204,7 +217,8 @@ class QuestQuery:
     @staticmethod
     def quest_objective_items_sql():
         return """
-            select qoi.objective_id,
+            select qoi.quest_id,
+                   qoi.objective_id,
                    qoi.item_type,
                    qoi.sort_order,
                    i.id as item_id,
@@ -215,11 +229,11 @@ class QuestQuery:
                    i.image
             from task_objective_items_effective qoi
                      left join item_definitions_effective i on qoi.item_id = i.id
-            where qoi.quest_id = :quest_id
-              and qoi.objective_id in (
-                select objective_id
+            where qoi.quest_id = any(:quest_ids)
+              and (qoi.quest_id, qoi.objective_id) in (
+                select quest_id, objective_id
                 from task_objectives_effective
-                where quest_id = :quest_id
+                where quest_id = any(:quest_ids)
                   and is_use is true
             )
             order by qoi.objective_id, qoi.sort_order, i.name_en;
@@ -228,7 +242,8 @@ class QuestQuery:
     @staticmethod
     def quest_objective_required_keys_sql():
         return """
-            select qork.objective_id,
+            select qork.quest_id,
+                   qork.objective_id,
                    i.id as key_id,
                    i.normalized_name,
                    i.name_en,
@@ -237,11 +252,11 @@ class QuestQuery:
                    i.image
             from task_objective_required_keys_effective qork
                      left join item_definitions_effective i on qork.key_id = i.id
-            where qork.quest_id = :quest_id
-              and qork.objective_id in (
-                select objective_id
+            where qork.quest_id = any(:quest_ids)
+              and (qork.quest_id, qork.objective_id) in (
+                select quest_id, objective_id
                 from task_objectives_effective
-                where quest_id = :quest_id
+                where quest_id = any(:quest_ids)
                   and is_use is true
             )
             order by qork.objective_id, i.name_en;
@@ -250,7 +265,8 @@ class QuestQuery:
     @staticmethod
     def quest_objective_maps_sql():
         return """
-            select qom.objective_id,
+            select qom.quest_id,
+                   qom.objective_id,
                    qom.sort_order,
                    m.id as map_id,
                    m.normalized_name,
@@ -259,11 +275,11 @@ class QuestQuery:
                    m.name_ja
             from task_objective_maps_effective qom
                      left join maps m on qom.map_id = m.id
-            where qom.quest_id = :quest_id
-              and qom.objective_id in (
-                select objective_id
+            where qom.quest_id = any(:quest_ids)
+              and (qom.quest_id, qom.objective_id) in (
+                select quest_id, objective_id
                 from task_objectives_effective
-                where quest_id = :quest_id
+                where quest_id = any(:quest_ids)
                   and is_use is true
             )
             order by qom.objective_id, qom.sort_order, m.name_en;
@@ -272,20 +288,22 @@ class QuestQuery:
     @staticmethod
     def quest_reward_skills_sql():
         return """
-            select name_en,
+            select quest_id,
+                   name_en,
                    name_ko,
                    name_ja,
                    skill_level,
                    sort_order
             from task_finish_reward_skills_effective
-            where quest_id = :quest_id
+            where quest_id = any(:quest_ids)
             order by sort_order, name_en;
         """
 
     @staticmethod
     def quest_reward_trader_standing_sql():
         return """
-            select qfrts.trader_id,
+            select qfrts.quest_id,
+                   qfrts.trader_id,
                    qfrts.standing,
                    qfrts.sort_order,
                    t.normalized_name,
@@ -295,14 +313,15 @@ class QuestQuery:
                    t.image
             from task_finish_reward_trader_standing_effective qfrts
                      left join traders t on qfrts.trader_id = t.id
-            where qfrts.quest_id = :quest_id
+            where qfrts.quest_id = any(:quest_ids)
             order by qfrts.sort_order, t.name_en;
         """
 
     @staticmethod
     def quest_reward_offer_unlock_sql():
         return """
-            select qfrou.offer_id,
+            select qfrou.quest_id,
+                   qfrou.offer_id,
                    qfrou.trader_id,
                    qfrou.item_id,
                    qfrou.level,
@@ -320,14 +339,15 @@ class QuestQuery:
             from task_finish_reward_offer_unlock_effective qfrou
                      left join traders t on qfrou.trader_id = t.id
                      left join item_definitions_effective i on qfrou.item_id = i.id
-            where qfrou.quest_id = :quest_id
+            where qfrou.quest_id = any(:quest_ids)
             order by qfrou.sort_order, qfrou.offer_id;
         """
 
     @staticmethod
     def quest_reward_items_sql():
         return """
-            select qfri.item_id,
+            select qfri.quest_id,
+                   qfri.item_id,
                    qfri.quantity,
                    qfri.sort_order,
                    i.normalized_name,
@@ -337,14 +357,15 @@ class QuestQuery:
                    i.image
             from task_finish_reward_items_effective qfri
                      left join item_definitions_effective i on qfri.item_id = i.id
-            where qfri.quest_id = :quest_id
+            where qfri.quest_id = any(:quest_ids)
             order by qfri.sort_order, i.name_en;
         """
 
     @staticmethod
     def quest_reward_craft_unlocks_sql():
         return """
-            select qfrcu.craft_id,
+            select qfrcu.quest_id,
+                   qfrcu.craft_id,
                    qfrcu.station_level,
                    qfrcu.sort_order,
                    hc.reward_item_id,
@@ -356,14 +377,15 @@ class QuestQuery:
             from task_finish_reward_craft_unlocks_effective qfrcu
                      left join hideout_crafts hc on qfrcu.craft_id = hc.id
                      left join item_definitions_effective i on hc.reward_item_id = i.id
-            where qfrcu.quest_id = :quest_id
+            where qfrcu.quest_id = any(:quest_ids)
             order by qfrcu.sort_order, qfrcu.craft_id;
         """
 
     @staticmethod
     def quest_reward_customizations_sql():
         return """
-            select qrc.reward_type,
+            select qrc.quest_id,
+                   qrc.reward_type,
                    qrc.customization_id,
                    qrc.sort_order,
                    c.name_key,
@@ -378,7 +400,7 @@ class QuestQuery:
                    c.customization_type_name_ja
             from task_manual_reward_customizations qrc
                      join customizations c on qrc.customization_id = c.id
-            where qrc.quest_id = :quest_id
+            where qrc.quest_id = any(:quest_ids)
             order by qrc.reward_type, qrc.sort_order nulls last,
                      qrc.customization_id;
         """
@@ -386,7 +408,8 @@ class QuestQuery:
     @staticmethod
     def quest_reward_customization_items_sql():
         return """
-            select qrc.reward_type,
+            select qrc.quest_id,
+                   qrc.reward_type,
                    ci.customization_id,
                    ci.item_id,
                    ci.sort_order,
@@ -399,7 +422,7 @@ class QuestQuery:
                      join customization_items ci
                           on qrc.customization_id = ci.customization_id
                      left join item_definitions_effective i on ci.item_id = i.id
-            where qrc.quest_id = :quest_id
+            where qrc.quest_id = any(:quest_ids)
             order by qrc.reward_type, ci.customization_id,
                      ci.sort_order nulls last, ci.item_id;
         """

@@ -99,364 +99,316 @@ class QuestService:
                         s, [quest_id]
                     )
 
-                relations = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_relations_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                objectives = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_objectives_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                objective_items = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_objective_items_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                objective_required_keys = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_objective_required_keys_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                objective_maps = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_objective_maps_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-
-                reward_skills = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_reward_skills_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                reward_trader_standing = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_reward_trader_standing_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                reward_offer_unlocks = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_reward_offer_unlock_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                reward_items = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_reward_items_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                reward_craft_unlocks = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_reward_craft_unlocks_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                reward_customizations = [
-                    dict(row)
-                    for row in s.execute(
-                        text(QuestQuery.quest_reward_customizations_sql()),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-                reward_customization_items = [
-                    dict(row)
-                    for row in s.execute(
-                        text(
-                            QuestQuery.quest_reward_customization_items_sql()
-                        ),
-                        {"quest_id": quest_id},
-                    ).mappings()
-                ]
-
-                customization_items_by_reward = {}
-                for row in reward_customization_items:
-                    key = (row["reward_type"], row["customization_id"])
-                    customization_items_by_reward.setdefault(key, []).append(
-                        {
-                            "id": row["item_id"],
-                            "normalized_name": row["normalized_name"],
-                            "name_en": row["name_en"],
-                            "name_ko": row["name_ko"],
-                            "name_ja": row["name_ja"],
-                            "image": row["image"],
-                        }
-                    )
-
-                customizations_by_reward_type = {
-                    "start": [],
-                    "finish": [],
-                    "failure": [],
-                }
-                for row in reward_customizations:
-                    customization = {
-                        "id": row["customization_id"],
-                        "name_key": row["name_key"],
-                        "name_en": row["name_en"],
-                        "name_ko": row["name_ko"],
-                        "name_ja": row["name_ja"],
-                        "image_link": row["image_link"],
-                        "customization_type": row["customization_type"],
-                        "customization_type_name_key": row[
-                            "customization_type_name_key"
-                        ],
-                        "customization_type_name_en": row[
-                            "customization_type_name_en"
-                        ],
-                        "customization_type_name_ko": row[
-                            "customization_type_name_ko"
-                        ],
-                        "customization_type_name_ja": row[
-                            "customization_type_name_ja"
-                        ],
-                        "items": customization_items_by_reward.get(
-                            (row["reward_type"], row["customization_id"]), []
-                        ),
-                        "sort_order": row["sort_order"],
-                    }
-                    customizations_by_reward_type[row["reward_type"]].append(
-                        customization
-                    )
-
-                require_quests = []
-                next_quests = []
-                for relation in relations:
-                    relation_info = {
-                        "id": relation["related_quest_id"],
-                        "normalized_name": relation["normalized_name"],
-                        "name_en": relation["name_en"],
-                        "name_ko": relation["name_ko"],
-                        "name_ja": relation["name_ja"],
-                        "affinity_type": relation["affinity_type"],
-                    }
-                    if relation["relation_type"] == "require":
-                        require_quests.append(relation_info)
-                    elif relation["relation_type"] == "next":
-                        next_quests.append(relation_info)
-
-                objective_map = {}
-                for objective in objectives:
-                    objective_map[objective["objective_id"]] = {
-                        "objective_id": objective["objective_id"],
-                        "type": objective["type"],
-                        "description_en": objective["description_en"],
-                        "description_ko": objective["description_ko"],
-                        "description_ja": objective["description_ja"],
-                        "count": objective["count"],
-                        "found_in_raid": objective["found_in_raid"],
-                        "optional": objective["optional"],
-                        "items": [],
-                        "required_keys": [],
-                        "maps": [],
-                    }
-                    if live_map_points is not None:
-                        objective_map[objective["objective_id"]]["live_map_point"] = (
-                            live_map_points.get((quest_id, objective["objective_id"]))
-                        )
-
-                for item in objective_items:
-                    objective = objective_map.get(item["objective_id"])
-                    if objective is None:
-                        continue
-                    objective["items"].append(
-                        {
-                            "item_type": item["item_type"],
-                            "item": {
-                                "id": item["item_id"],
-                                "normalized_name": item["normalized_name"],
-                                "name_en": item["name_en"],
-                                "name_ko": item["name_ko"],
-                                "name_ja": item["name_ja"],
-                                "image": item["image"],
-                            },
-                        }
-                    )
-
-                for required_key in objective_required_keys:
-                    objective = objective_map.get(required_key["objective_id"])
-                    if objective is None:
-                        continue
-                    objective["required_keys"].append(
-                        {
-                            "id": required_key["key_id"],
-                            "normalized_name": required_key["normalized_name"],
-                            "name_en": required_key["name_en"],
-                            "name_ko": required_key["name_ko"],
-                            "name_ja": required_key["name_ja"],
-                            "image": required_key["image"],
-                        }
-                    )
-
-                for map_row in objective_maps:
-                    objective = objective_map.get(map_row["objective_id"])
-                    if objective is None:
-                        continue
-                    objective["maps"].append(
-                        {
-                            "id": map_row["map_id"],
-                            "normalized_name": map_row["normalized_name"],
-                            "name_en": map_row["name_en"],
-                            "name_ko": map_row["name_ko"],
-                            "name_ja": map_row["name_ja"],
-                        }
-                    )
-
-                result = {
-                    "quest": {
-                        "id": quest["id"],
-                        "normalized_name": quest["normalized_name"],
-                        "name_en": quest["name_en"],
-                        "name_ko": quest["name_ko"],
-                        "name_ja": quest["name_ja"],
-                        "experience": quest["experience"],
-                        "delay_max": quest["delay_max"],
-                        "delay_min": quest["delay_min"],
-                        "kappa_required": quest["kappa_required"],
-                        "min_player_level": quest["min_player_level"],
-                        "affinity_type": quest["affinity_type"],
-                        "wiki_url": quest["wiki_url"],
-                        "guide_en": quest["guide_en"],
-                        "guide_ko": quest["guide_ko"],
-                        "guide_ja": quest["guide_ja"],
-                    },
-                    "trader": (
-                        {
-                            "id": quest["trader_id"],
-                            "normalized_name": quest["trader_normalized_name"],
-                            "name_en": quest["trader_name_en"],
-                            "name_ko": quest["trader_name_ko"],
-                            "name_ja": quest["trader_name_ja"],
-                            "image": quest["trader_image"],
-                        }
-                        if quest["trader_id"] is not None
-                        else None
-                    ),
-                    "require_quests": require_quests,
-                    "next_quests": next_quests,
-                    "objectives": list(objective_map.values()),
-                    "start_rewards": {
-                        "customizations": customizations_by_reward_type[
-                            "start"
-                        ],
-                    },
-                    "finish_rewards": {
-                        "skill_level_reward": reward_skills,
-                        "trader_standing": [
-                            {
-                                "standing": row["standing"],
-                                "trader": {
-                                    "id": row["trader_id"],
-                                    "normalized_name": row["normalized_name"],
-                                    "name_en": row["name_en"],
-                                    "name_ko": row["name_ko"],
-                                    "name_ja": row["name_ja"],
-                                    "image": row["image"],
-                                },
-                            }
-                            for row in reward_trader_standing
-                        ],
-                        "offer_unlock": [
-                            {
-                                "offer_id": row["offer_id"],
-                                "level": row["level"],
-                                "trader": (
-                                    {
-                                        "id": row["trader_id"],
-                                        "normalized_name": row[
-                                            "trader_normalized_name"
-                                        ],
-                                        "name_en": row["trader_name_en"],
-                                        "name_ko": row["trader_name_ko"],
-                                        "name_ja": row["trader_name_ja"],
-                                        "image": row["trader_image"],
-                                    }
-                                    if row["trader_id"] is not None
-                                    else None
-                                ),
-                                "item": (
-                                    {
-                                        "id": row["item_id"],
-                                        "normalized_name": row["item_normalized_name"],
-                                        "name_en": row["item_name_en"],
-                                        "name_ko": row["item_name_ko"],
-                                        "name_ja": row["item_name_ja"],
-                                        "image": row["item_image"],
-                                    }
-                                    if row["item_id"] is not None
-                                    else None
-                                ),
-                            }
-                            for row in reward_offer_unlocks
-                        ],
-                        "items": [
-                            {
-                                "quantity": row["quantity"],
-                                "item": {
-                                    "id": row["item_id"],
-                                    "normalized_name": row["normalized_name"],
-                                    "name_en": row["name_en"],
-                                    "name_ko": row["name_ko"],
-                                    "name_ja": row["name_ja"],
-                                    "image": row["image"],
-                                },
-                            }
-                            for row in reward_items
-                        ],
-                        "craft_unlock": [
-                            {
-                                "craft_id": row["craft_id"],
-                                "station_level": row["station_level"],
-                                "reward_item": (
-                                    {
-                                        "id": row["reward_item_id"],
-                                        "normalized_name": row["normalized_name"],
-                                        "name_en": row["name_en"],
-                                        "name_ko": row["name_ko"],
-                                        "name_ja": row["name_ja"],
-                                        "image": row["image"],
-                                    }
-                                    if row["reward_item_id"] is not None
-                                    else None
-                                ),
-                            }
-                            for row in reward_craft_unlocks
-                        ],
-                        "customizations": customizations_by_reward_type[
-                            "finish"
-                        ],
-                    },
-                    "failure_rewards": {
-                        "customizations": customizations_by_reward_type[
-                            "failure"
-                        ],
-                    },
-                }
-
-                return result
+                rows = QuestService._load_detail_rows(s, [quest_id])
+                return QuestService._serialize_detail(quest, rows[quest_id], live_map_points)
         except Exception as e:
             logger.error(
                 f"get_quest_by_normalized_name_v3: {normalized_name}, error: {e}",
                 exc_info=True,
             )
             return None
+
+    @staticmethod
+    def _load_detail_rows(session, quest_ids):
+        rows_by_quest = {quest_id: {} for quest_id in quest_ids}
+        for field, query in (
+            ("relations", QuestQuery.quest_relations_sql),
+            ("objectives", QuestQuery.quest_objectives_sql),
+            ("objective_items", QuestQuery.quest_objective_items_sql),
+            ("objective_required_keys", QuestQuery.quest_objective_required_keys_sql),
+            ("objective_maps", QuestQuery.quest_objective_maps_sql),
+            ("reward_skills", QuestQuery.quest_reward_skills_sql),
+            ("reward_trader_standing", QuestQuery.quest_reward_trader_standing_sql),
+            ("reward_offer_unlocks", QuestQuery.quest_reward_offer_unlock_sql),
+            ("reward_items", QuestQuery.quest_reward_items_sql),
+            ("reward_craft_unlocks", QuestQuery.quest_reward_craft_unlocks_sql),
+            ("reward_customizations", QuestQuery.quest_reward_customizations_sql),
+            ("reward_customization_items", QuestQuery.quest_reward_customization_items_sql),
+        ):
+            for row in session.execute(text(query()), {"quest_ids": quest_ids}).mappings():
+                rows_by_quest[row["quest_id"]].setdefault(field, []).append(row)
+        return rows_by_quest
+
+    @staticmethod
+    def _serialize_detail(quest, rows, live_map_points):
+        quest_id = quest["id"]
+        relations = rows.get("relations", ())
+        objectives = rows.get("objectives", ())
+        objective_items = rows.get("objective_items", ())
+        objective_required_keys = rows.get("objective_required_keys", ())
+        objective_maps = rows.get("objective_maps", ())
+        reward_skills = rows.get("reward_skills", ())
+        reward_trader_standing = rows.get("reward_trader_standing", ())
+        reward_offer_unlocks = rows.get("reward_offer_unlocks", ())
+        reward_items = rows.get("reward_items", ())
+        reward_craft_unlocks = rows.get("reward_craft_unlocks", ())
+        reward_customizations = rows.get("reward_customizations", ())
+        reward_customization_items = rows.get("reward_customization_items", ())
+
+        customization_items_by_reward = {}
+        for row in reward_customization_items:
+            key = (row["reward_type"], row["customization_id"])
+            customization_items_by_reward.setdefault(key, []).append(
+                {
+                    "id": row["item_id"],
+                    "normalized_name": row["normalized_name"],
+                    "name_en": row["name_en"],
+                    "name_ko": row["name_ko"],
+                    "name_ja": row["name_ja"],
+                    "image": row["image"],
+                }
+            )
+
+        customizations_by_reward_type = {
+            "start": [],
+            "finish": [],
+            "failure": [],
+        }
+        for row in reward_customizations:
+            customization = {
+                "id": row["customization_id"],
+                "name_key": row["name_key"],
+                "name_en": row["name_en"],
+                "name_ko": row["name_ko"],
+                "name_ja": row["name_ja"],
+                "image_link": row["image_link"],
+                "customization_type": row["customization_type"],
+                "customization_type_name_key": row[
+                    "customization_type_name_key"
+                ],
+                "customization_type_name_en": row[
+                    "customization_type_name_en"
+                ],
+                "customization_type_name_ko": row[
+                    "customization_type_name_ko"
+                ],
+                "customization_type_name_ja": row[
+                    "customization_type_name_ja"
+                ],
+                "items": customization_items_by_reward.get(
+                    (row["reward_type"], row["customization_id"]), []
+                ),
+                "sort_order": row["sort_order"],
+            }
+            customizations_by_reward_type[row["reward_type"]].append(
+                customization
+            )
+
+        require_quests = []
+        next_quests = []
+        for relation in relations:
+            relation_info = {
+                "id": relation["related_quest_id"],
+                "normalized_name": relation["normalized_name"],
+                "name_en": relation["name_en"],
+                "name_ko": relation["name_ko"],
+                "name_ja": relation["name_ja"],
+                "affinity_type": relation["affinity_type"],
+            }
+            if relation["relation_type"] == "require":
+                require_quests.append(relation_info)
+            elif relation["relation_type"] == "next":
+                next_quests.append(relation_info)
+
+        objective_map = {}
+        for objective in objectives:
+            objective_map[objective["objective_id"]] = {
+                "objective_id": objective["objective_id"],
+                "type": objective["type"],
+                "description_en": objective["description_en"],
+                "description_ko": objective["description_ko"],
+                "description_ja": objective["description_ja"],
+                "count": objective["count"],
+                "found_in_raid": objective["found_in_raid"],
+                "optional": objective["optional"],
+                "items": [],
+                "required_keys": [],
+                "maps": [],
+            }
+            if live_map_points is not None:
+                objective_map[objective["objective_id"]]["live_map_point"] = (
+                    live_map_points.get((quest_id, objective["objective_id"]))
+                )
+
+        for item in objective_items:
+            objective = objective_map.get(item["objective_id"])
+            if objective is None:
+                continue
+            objective["items"].append(
+                {
+                    "item_type": item["item_type"],
+                    "item": {
+                        "id": item["item_id"],
+                        "normalized_name": item["normalized_name"],
+                        "name_en": item["name_en"],
+                        "name_ko": item["name_ko"],
+                        "name_ja": item["name_ja"],
+                        "image": item["image"],
+                    },
+                }
+            )
+
+        for required_key in objective_required_keys:
+            objective = objective_map.get(required_key["objective_id"])
+            if objective is None:
+                continue
+            objective["required_keys"].append(
+                {
+                    "id": required_key["key_id"],
+                    "normalized_name": required_key["normalized_name"],
+                    "name_en": required_key["name_en"],
+                    "name_ko": required_key["name_ko"],
+                    "name_ja": required_key["name_ja"],
+                    "image": required_key["image"],
+                }
+            )
+
+        for map_row in objective_maps:
+            objective = objective_map.get(map_row["objective_id"])
+            if objective is None:
+                continue
+            objective["maps"].append(
+                {
+                    "id": map_row["map_id"],
+                    "normalized_name": map_row["normalized_name"],
+                    "name_en": map_row["name_en"],
+                    "name_ko": map_row["name_ko"],
+                    "name_ja": map_row["name_ja"],
+                }
+            )
+
+        result = {
+            "quest": {
+                "id": quest["id"],
+                "normalized_name": quest["normalized_name"],
+                "name_en": quest["name_en"],
+                "name_ko": quest["name_ko"],
+                "name_ja": quest["name_ja"],
+                "experience": quest["experience"],
+                "delay_max": quest["delay_max"],
+                "delay_min": quest["delay_min"],
+                "kappa_required": quest["kappa_required"],
+                "min_player_level": quest["min_player_level"],
+                "affinity_type": quest["affinity_type"],
+                "wiki_url": quest["wiki_url"],
+                "guide_en": quest["guide_en"],
+                "guide_ko": quest["guide_ko"],
+                "guide_ja": quest["guide_ja"],
+            },
+            "trader": (
+                {
+                    "id": quest["trader_id"],
+                    "normalized_name": quest["trader_normalized_name"],
+                    "name_en": quest["trader_name_en"],
+                    "name_ko": quest["trader_name_ko"],
+                    "name_ja": quest["trader_name_ja"],
+                    "image": quest["trader_image"],
+                }
+                if quest["trader_id"] is not None
+                else None
+            ),
+            "require_quests": require_quests,
+            "next_quests": next_quests,
+            "objectives": list(objective_map.values()),
+            "start_rewards": {
+                "customizations": customizations_by_reward_type[
+                    "start"
+                ],
+            },
+            "finish_rewards": {
+                "skill_level_reward": reward_skills,
+                "trader_standing": [
+                    {
+                        "standing": row["standing"],
+                        "trader": {
+                            "id": row["trader_id"],
+                            "normalized_name": row["normalized_name"],
+                            "name_en": row["name_en"],
+                            "name_ko": row["name_ko"],
+                            "name_ja": row["name_ja"],
+                            "image": row["image"],
+                        },
+                    }
+                    for row in reward_trader_standing
+                ],
+                "offer_unlock": [
+                    {
+                        "offer_id": row["offer_id"],
+                        "level": row["level"],
+                        "trader": (
+                            {
+                                "id": row["trader_id"],
+                                "normalized_name": row[
+                                    "trader_normalized_name"
+                                ],
+                                "name_en": row["trader_name_en"],
+                                "name_ko": row["trader_name_ko"],
+                                "name_ja": row["trader_name_ja"],
+                                "image": row["trader_image"],
+                            }
+                            if row["trader_id"] is not None
+                            else None
+                        ),
+                        "item": (
+                            {
+                                "id": row["item_id"],
+                                "normalized_name": row["item_normalized_name"],
+                                "name_en": row["item_name_en"],
+                                "name_ko": row["item_name_ko"],
+                                "name_ja": row["item_name_ja"],
+                                "image": row["item_image"],
+                            }
+                            if row["item_id"] is not None
+                            else None
+                        ),
+                    }
+                    for row in reward_offer_unlocks
+                ],
+                "items": [
+                    {
+                        "quantity": row["quantity"],
+                        "item": {
+                            "id": row["item_id"],
+                            "normalized_name": row["normalized_name"],
+                            "name_en": row["name_en"],
+                            "name_ko": row["name_ko"],
+                            "name_ja": row["name_ja"],
+                            "image": row["image"],
+                        },
+                    }
+                    for row in reward_items
+                ],
+                "craft_unlock": [
+                    {
+                        "craft_id": row["craft_id"],
+                        "station_level": row["station_level"],
+                        "reward_item": (
+                            {
+                                "id": row["reward_item_id"],
+                                "normalized_name": row["normalized_name"],
+                                "name_en": row["name_en"],
+                                "name_ko": row["name_ko"],
+                                "name_ja": row["name_ja"],
+                                "image": row["image"],
+                            }
+                            if row["reward_item_id"] is not None
+                            else None
+                        ),
+                    }
+                    for row in reward_craft_unlocks
+                ],
+                "customizations": customizations_by_reward_type[
+                    "finish"
+                ],
+            },
+            "failure_rewards": {
+                "customizations": customizations_by_reward_type[
+                    "failure"
+                ],
+            },
+        }
+
+        return result
 
     @staticmethod
     def get_quest_with_trader(trader_normalized_name: str):
@@ -475,15 +427,31 @@ class QuestService:
                     )
                     if quest_list else {}
                 )
+                names = list(dict.fromkeys(
+                    quest["normalized_name"] for quest in quest_list
+                    if quest["normalized_name"] is not None
+                ))
                 quest_detail_list = []
-                for quest in quest_list:
-                    quest_detail = QuestService.get_quest_by_normalized_name(
-                        quest["normalized_name"], live_map_points=live_map_points
-                    )
-                    if quest_detail is not None:
-                        quest_detail["quest"].pop("guide_en", None)
-                        quest_detail["quest"].pop("guide_ko", None)
-                        quest_detail["quest"].pop("guide_ja", None)
+                if names:
+                    details = {
+                        row["normalized_name"]: row
+                        for row in s.execute(
+                            text(QuestQuery.quest_details_by_name_sql()),
+                            {"normalized_names": names},
+                        ).mappings()
+                    }
+                    rows_by_quest = QuestService._load_detail_rows(
+                        s, [detail["id"] for detail in details.values()]
+                    ) if details else {}
+                    for quest in quest_list:
+                        detail = details.get(quest["normalized_name"])
+                        if detail is None:
+                            continue
+                        quest_detail = QuestService._serialize_detail(
+                            detail, rows_by_quest[detail["id"]], live_map_points
+                        )
+                        for lang in ("en", "ko", "ja"):
+                            quest_detail["quest"].pop(f"guide_{lang}", None)
                         quest_detail_list.append(quest_detail)
 
                 trader_list = [

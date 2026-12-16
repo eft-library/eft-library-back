@@ -10,6 +10,7 @@ from util.middleware import KafkaProducerMiddleware
 from util.location_socket import websocket_handler as websocket_handler
 from util.location_auth import authenticate_location_socket
 from util.access_log import configure_access_logging
+from util.api_performance import ApiPerformanceMiddleware
 import logging
 
 logging.basicConfig(
@@ -37,6 +38,7 @@ app.add_middleware(
 )
 
 app.add_middleware(KafkaProducerMiddleware)
+app.add_middleware(ApiPerformanceMiddleware, prefix=os.getenv("API_PREFIX", ""))
 
 
 @app.websocket("/ws")

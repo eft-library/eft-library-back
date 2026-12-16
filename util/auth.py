@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from database import Database
 from util.http_exceptions import HttpError
+from util.api_performance import measure_external
 
 logger = logging.getLogger("api.auth.google")
 
@@ -46,7 +47,8 @@ def verify_google_identity(access_token: str | None) -> GoogleIdentity:
     if not url:
         raise HttpError.AUTH_SERVICE_UNAVAILABLE.exception()
     try:
-        response = requests.get(url, params={"access_token": access_token}, timeout=5)
+        with measure_external():
+            response = requests.get(url, params={"access_token": access_token}, timeout=5)
         if response.status_code in (400, 401):
             raise HttpError.INVALID_TOKEN.exception(headers={"WWW-Authenticate": "Bearer"})
         if response.status_code != 200:
