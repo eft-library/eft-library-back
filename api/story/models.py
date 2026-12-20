@@ -38,6 +38,7 @@ class StoryRoadmap(Database.Base):
     desc_ja = Column(TEXT)
     value_text = Column(TEXT)
     image = Column(TEXT)
+    popup_image = Column(TEXT)
     x_coordinate = Column(NUMERIC)
     y_coordinate = Column(NUMERIC)
     edge = Column(JSON)

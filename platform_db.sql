@@ -2783,6 +2783,7 @@ create table if not exists task_manual_objective_required_keys (
     task_id text,
     objective_id text,
     key_id text,
+    is_use boolean not null default true,
     primary key (task_id, objective_id, key_id)
 );
 
@@ -3003,10 +3004,11 @@ select task_id as quest_id,
        objective_id,
        key_id
 from (
-    select m.*
+    select m.task_id, m.objective_id, m.key_id
     from task_manual_objective_required_keys m
+    where m.is_use
     union all
-    select a.*
+    select a.task_id, a.objective_id, a.key_id
     from task_objective_required_keys a
     where not exists (
         select 1 from task_manual_objective_required_keys m

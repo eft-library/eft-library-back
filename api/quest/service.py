@@ -382,6 +382,18 @@ class QuestService:
                     {
                         "craft_id": row["craft_id"],
                         "station_level": row["station_level"],
+                        "station": (
+                            {
+                                "id": row["station_id"],
+                                "normalized_name": row["station_normalized_name"],
+                                "name_en": row["station_name_en"],
+                                "name_ko": row["station_name_ko"],
+                                "name_ja": row["station_name_ja"],
+                                "image": None,
+                            }
+                            if row["station_id"] is not None
+                            else None
+                        ),
                         "reward_item": (
                             {
                                 "id": row["reward_item_id"],

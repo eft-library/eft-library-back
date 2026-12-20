@@ -50,6 +50,7 @@ class StoryService:
             "desc_ja": roadmap.desc_ja,
             "value_text": roadmap.value_text,
             "image": roadmap.image,
+            "popup_image": roadmap.popup_image,
             "x_coordinate": (
                 float(roadmap.x_coordinate)
                 if roadmap.x_coordinate is not None

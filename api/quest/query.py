@@ -373,9 +373,16 @@ class QuestQuery:
                    i.name_en,
                    i.name_ko,
                    i.name_ja,
-                   i.image
+                   i.image,
+                   hm.id as station_id,
+                   hm.normalized_name as station_normalized_name,
+                   hm.name_en as station_name_en,
+                   hm.name_ko as station_name_ko,
+                   hm.name_ja as station_name_ja
             from task_finish_reward_craft_unlocks_effective qfrcu
                      left join hideout_crafts hc on qfrcu.craft_id = hc.id
+                     left join hideout_levels hl on hc.hideout_level_id = hl.id
+                     left join hideout_master hm on hl.master_id = hm.id
                      left join item_definitions_effective i on hc.reward_item_id = i.id
             where qfrcu.quest_id = any(:quest_ids)
             order by qfrcu.sort_order, qfrcu.craft_id;
