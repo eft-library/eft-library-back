@@ -65,15 +65,15 @@ Airflow는 게임 정보를 갱신하고, 백엔드 API 또는 DB에서 읽은 �
 
 ## WebSocket과 Redis
 
-위치·알림, 파티, 채팅은 각각 별도 소켓을 사용합니다. 아래 `{API_PREFIX}`는 환경 변수 값이며, 예를 들어 `/api`로 설정합니다.
+위치·알림, 파티, 채팅은 각각 별도 소켓을 사용합니다.
 
 | 연결           | 경로                                                | 인증·초기 상태                                                   |
 | -------------- | --------------------------------------------------- | ---------------------------------------------------------------- |
 | 개인 위치·알림 | `/ws?token=…`                                       | Google 토큰 검증 후 연결, 대기 알림과 최신 위치·레이드 상태 복원 |
-| 파티           | `{API_PREFIX}/live-map/v3/party/rooms/{room_id}/ws` | 첫 auth 메시지와 방 접근 권한 확인, Redis 구독 후 snapshot 전달  |
-| 채팅           | `{API_PREFIX}/live-map/v3/chat/ws`                  | 첫 auth 또는 guest 메시지 처리, Redis 구독 후 snapshot 전달      |
+| 파티 | `/api/live-map/v3/party/rooms/{room_id}/ws` | 첫 auth 메시지와 방 접근 권한 확인, Redis 구독 후 snapshot 전달 |
+| 채팅 | `/api/live-map/v3/chat/ws` | 첫 auth 또는 guest 메시지 처리, Redis 구독 후 snapshot 전달 |
 
-루트의 `/ws`에는 `API_PREFIX`가 붙지 않습니다. 외부에서는 WSS를 사용하며 Reverse Proxy가 WebSocket Upgrade를 전달하도록 설정합니다.
+외부에서는 WSS를 사용하며 Reverse Proxy가 WebSocket Upgrade를 전달하도록 설정합니다.
 
 ```mermaid
 sequenceDiagram
@@ -160,26 +160,7 @@ python -m pip install 'fastapi[all]' sqlalchemy psycopg2-binary python-dotenv \
   redis confluent-kafka requests httpx pytz tzdata minio pillow nanoid python-slugify setuptools
 ```
 
-프로젝트 루트의 `.env`에 다음 설정을 준비합니다. DB 스키마와 연결할 PostgreSQL·Redis·Kafka·RustFS도 별도로 준비해야 합니다. `.env`의 실제 접속 정보와 인증키는 저장소에 커밋하지 않습니다.
-
-| 설정                                                        | 용도                                                                          |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `API_PREFIX`                                                | 기능 API 접두사. 예: `/api`                                                   |
-| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`              | PostgreSQL 접속 정보                                                          |
-| `V3_DB_NAME`                                                | 정규화된 V3 데이터베이스 이름                                                 |
-| `DB_NAME`                                                   | 남아 있는 레거시 경로용 데이터베이스 이름                                     |
-| `GOOGLE_TOKEN_INFO_URL`                                     | Google access token 검증 URL                                                  |
-| `GOOGLE_CLIENT_IDS`                                         | 필수. 프런트 Google OAuth Client ID 목록(쉼표 구분)                            |
-| `CLIENT_IP_HEADER`, `CLIENT_IP_TRUSTED_PROXIES`                | 프록시가 덮어쓰는 IP 헤더와 신뢰할 직접 연결 IP 목록. 기본값 `x-real-ip`, `127.0.0.1,::1` |
-| `CHAT_SESSION_PER_MINUTE`, `CHAT_TOTAL_PER_MINUTE`             | 챗봇 분당 대화별·전체 요청 제한. 기본값 각각 10, 60                              |
-| `REDIS_HOST`                                                | 위치·알림 연결에 사용. `host:port` 형식으로 설정하면 코드가 `redis://`를 붙임 |
-| `REDIS_URL`                                                 | 파티·채팅 Redis URL. 미설정 시 해당 기능은 `REDIS_HOST`를 사용                |
-| `BOOTSTRAP_SERVER`                                          | Kafka broker 주소                                                             |
-| `LOG_TOPIC`, `NOTIFICATION_TOPIC`                           | 접근 기록·사용자 알림 topic                                                   |
-| `RUSTFS_ENDPOINT`, `RUSTFS_ACCESS_KEY`, `RUSTFS_SECRET_KEY` | RustFS 이미지 업로드 저장소 연결                                              |
-| `API_RATE_LIMIT_PER_MINUTE`                                 | 요청 제한 기준. 기본값 `1000`, 현재 프로세스 메모리에서 집계                  |
-
-파티·채팅 정책에는 `PARTY_CLEANUP_ENABLED`와 `V3_PARTY_INVITE_*` 등의 추가 설정이 있습니다. 사용 범위와 정책은 아래 기능별 문서를 참고합니다. `REDIS_URL`만으로는 위치·알림의 `REDIS_HOST` 설정을 대체하지 못합니다.
+개발 및 배포 환경의 연결·인증 설정은 별도로 관리합니다. DB 스키마와 PostgreSQL·Redis·Kafka·이미지 저장소를 준비합니다.
 
 설정 후 개발 서버를 실행합니다.
 
@@ -204,17 +185,7 @@ uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ### RustFS 이미지 저장소 전환
 
 RustFS의 S3 호환 API에 기존 `minio` Python SDK로 연결합니다. 추가 패키지는 필요하지 않습니다.
-다음 세 환경변수를 모두 지정합니다. 기존 API 주소와 포트는 그대로 사용할 수 있습니다.
-
-```dotenv
-RUSTFS_ENDPOINT=http://rustfs:9000
-RUSTFS_ACCESS_KEY=<RustFS access key>
-RUSTFS_SECRET_KEY=<RustFS secret key>
-```
-
-예시 주소는 실제 S3 API 주소와 기존 사용 포트로 바꿉니다. 콘솔 포트는 사용하지 않습니다.
-`https://`이면 TLS를 사용하며 스킴이 없으면 기존처럼 HTTP로 연결합니다.
-설정 변경 후 백엔드를 재시작합니다.
+이미지 저장소의 접속 정보와 인증 설정은 배포 환경에서 별도로 관리합니다. 설정 변경 후 백엔드를 재시작합니다.
 
 백엔드는 `eftlibrary` 버킷의 `tkl_community/posts_image/`에 업로드하고
 `https://image.eftlibrary.com/eftlibrary/...` URL을 반환합니다.
@@ -242,9 +213,9 @@ HTTP API는 `util/auth.py`의 `BearerToken`과 `verify_google_access_token`을 �
 
 ### 배포 준비
 
-- 프런트에서 실제 발급에 사용하는 Google OAuth Client ID를 모든 백엔드 worker의 `GOOGLE_CLIENT_IDS`에 설정합니다. 여러 Client ID가 필요하면 쉼표로 구분합니다. 미설정 시 HTTP·위치·파티 인증은 503으로 실패하고, 다른 Client ID의 토큰은 401로 거부합니다.
+프런트의 Google OAuth 클라이언트와 모든 백엔드 worker의 인증 설정을 일치시킵니다.
 - Redis는 이미지 업로드와 챗봇 횟수 제한에도 사용됩니다. 장애 시 해당 기능은 503으로 응답합니다.
-- Uvicorn이 신뢰하는 프록시의 forwarded IP를 우선 사용합니다. 직접 연결 상대가 `CLIENT_IP_TRUSTED_PROXIES`에 있을 때만 `CLIENT_IP_HEADER`의 유효한 IP를 추가로 신뢰합니다. 실제 운영 프록시가 해당 헤더를 덮어쓰는지, IP가 여러 사용자에게서 정상적으로 구분되는지 확인합니다.
+실제 운영 프록시의 접속 IP 처리가 정상인지 배포 후 확인합니다.
 - DB 접속 설정, SSL, Swagger, CORS 및 Kafka Producer는 기존 설정을 사용합니다. Kafka topic과 알림 payload 키는 유지합니다.
 
 ### 배포 순서
