@@ -2,6 +2,8 @@ import json
 import hashlib
 import secrets
 import re
+import threading
+import time
 from functools import lru_cache
 
 from fastapi import HTTPException
@@ -31,8 +33,30 @@ class ChatStore:
         return 0
     """
 
+    online_users_seconds = 5
+
     def __init__(self, client):
         self.client = client
+        self._online_users = None
+        self._online_users_until = 0.0
+        self._online_users_lock = threading.Lock()
+
+    def shared_online_users(self, load):
+        """One lookup per worker every few seconds, shared by all of its sockets.
+
+        While one thread refreshes the list, the others keep using the previous one.
+        """
+        if time.monotonic() < self._online_users_until:
+            return self._online_users
+        if not self._online_users_lock.acquire(blocking=self._online_users is None):
+            return self._online_users
+        try:
+            if time.monotonic() >= self._online_users_until:
+                self._online_users = load()
+                self._online_users_until = time.monotonic() + self.online_users_seconds
+            return self._online_users
+        finally:
+            self._online_users_lock.release()
 
     def guest_identity(self, token):
         if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):

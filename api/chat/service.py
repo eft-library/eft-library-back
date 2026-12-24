@@ -1,3 +1,4 @@
+import hashlib
 import httpx
 import json
 import logging
@@ -5,11 +6,14 @@ import os
 from api.chat.chat_req_models import ChatRequest
 from api.chat.chat_res_models import RagSearch
 from database import DataBaseConnector
+from util.rate_limit import consume_limit
 
 log = logging.getLogger(__name__)
 
 MCP_SERVER_URL = os.getenv("MCP_SERVER_URL")
 MCP_CHAT_STREAM_URL = f"{MCP_SERVER_URL}/api/rag/v3/chat/stream"
+CHAT_SESSION_PER_MINUTE = int(os.getenv("CHAT_SESSION_PER_MINUTE", "10"))
+CHAT_TOTAL_PER_MINUTE = int(os.getenv("CHAT_TOTAL_PER_MINUTE", "60"))
 
 
 def get_chat_search():
@@ -23,6 +27,12 @@ def get_chat_search():
             exc_info=True,
         )
         return None
+
+
+def limit_chat(session_id: str) -> None:
+    """The model runs on one server: limit each conversation and the service as a whole."""
+    consume_limit("chat-session", hashlib.sha256(session_id.encode()).hexdigest(), CHAT_SESSION_PER_MINUTE, 60)
+    consume_limit("chat-total", "all", CHAT_TOTAL_PER_MINUTE, 60)
 
 
 async def request_chat_stream(req: ChatRequest):
@@ -52,10 +62,7 @@ async def request_chat_stream(req: ChatRequest):
                         resp.status_code,
                         message[:1000],
                     )
-                    yield _sse_error(
-                        f"Agent server returned HTTP {resp.status_code}",
-                        message,
-                    )
+                    yield _sse_error(f"Agent server returned HTTP {resp.status_code}")
                     yield _sse_done()
                     return
 
@@ -64,18 +71,17 @@ async def request_chat_stream(req: ChatRequest):
                         yield f"{line}\n\n"
     except httpx.HTTPError as e:
         log.error("MCP chat stream connection error: %s", e, exc_info=True)
-        yield _sse_error("Agent stream connection failed", str(e))
+        yield _sse_error("Agent stream connection failed")
         yield _sse_done()
     except Exception as e:
         log.error("chat stream proxy error: %s", e, exc_info=True)
-        yield _sse_error("Chat stream proxy failed", str(e))
+        yield _sse_error("Chat stream proxy failed")
         yield _sse_done()
 
 
-def _sse_error(message: str, detail: str | None = None) -> str:
+def _sse_error(message: str) -> str:
+    # Upstream details can contain internal addresses; they stay in the server log.
     payload = {"type": "error", "message": message}
-    if detail:
-        payload["detail"] = detail
     return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 

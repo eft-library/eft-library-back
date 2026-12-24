@@ -16,17 +16,17 @@ class UpdateUserNickname(BaseModel):
 
 
 class ReqUserReport(BaseModel):
-    reported_email: str
+    reported_id: str
     reason_type: str
     reason: str
 
 
 class ReqUserBlock(BaseModel):
-    blocked_email: str
+    blocked_id: str
     reason: str
 
 
 class ReqUserPenalty(BaseModel):
     penalty: str
-    user_email: str
+    user_id: str
     reason: str

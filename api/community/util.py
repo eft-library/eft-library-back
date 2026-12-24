@@ -58,7 +58,7 @@ class CommunityUtil:
 
     @staticmethod
     def _get_recent_posts(
-        extra_filter: str = "", preview: bool = False, *, filter_blocked: bool = True
+        extra_filter: str = "", preview: bool = True, *, filter_blocked: bool = True
     ) -> str:
         block_filter = """
             AND NOT EXISTS (
@@ -88,11 +88,11 @@ class CommunityUtil:
         )
 
     @staticmethod
-    def get_posts_with_category(preview: bool = False):
+    def get_posts_with_category(preview: bool = True):
         return CommunityUtil._get_recent_posts("AND cp.category = :category", preview)
 
     @staticmethod
-    def get_posts_with_all(preview: bool = False):
+    def get_posts_with_all(preview: bool = True):
         return CommunityUtil._get_recent_posts(preview=preview)
 
     @staticmethod
@@ -160,7 +160,7 @@ class CommunityUtil:
         """
 
     @staticmethod
-    def get_posts_with_issue(preview: bool = False):
+    def get_posts_with_issue(preview: bool = True):
         return CommunityUtil._get_post_page(
             """
             SELECT cp.id, cphi.issue_time
@@ -216,6 +216,8 @@ class CommunityUtil:
             LEFT JOIN user_info ui ON cp.user_email = ui.email
             LEFT JOIN community_posts_views cpv on cp.id = cpv.post_id
             WHERE cp.id = :post_id
+              AND cp.delete_by_user = false
+              AND cp.delete_by_admin = false
         """
 
     @staticmethod
@@ -243,7 +245,7 @@ class CommunityUtil:
     def get_detail_author_meta_data():
         return """
             select cp.user_email,
-                   coalesce(ui.nickname, cp.user_email) as nickname,
+                   ui.nickname,
                    count(distinct cp2.id) as posts_count,
                    count(cpr.post_id) filter (where cpr.reaction_type = 1) as like_count,
                    case when uf.follower_email is not null then 1 else 0 end as is_follow
@@ -257,7 +259,7 @@ class CommunityUtil:
             where cp.id = :post_id
               and cp.delete_by_user = false
               and cp.delete_by_admin = false
-            group by cp.user_email, coalesce(ui.nickname, cp.user_email), uf.follower_email
+            group by cp.user_email, ui.nickname, uf.follower_email
         """
 
     @staticmethod

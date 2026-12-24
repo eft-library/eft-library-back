@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from database import Database
 from util.http_exceptions import HttpError
 from util.api_performance import measure_external
+from util.google_client import require_own_client
 
 logger = logging.getLogger("api.auth.google")
 
@@ -65,9 +66,8 @@ def verify_google_identity(access_token: str | None) -> GoogleIdentity:
         if isinstance(subject, str) else None
     )
     logger.info(
-        "Google token info: email=%r subject_hash=%s email_fields=%s "
+        "Google token info: subject_hash=%s email_fields=%s "
         "verified_email=%r email_verified=%r",
-        email if isinstance(email, str) else None,
         subject_hash,
         sorted(key for key in data if "email" in key.lower()),
         data.get("verified_email") in (True, "true") if "verified_email" in data else None,
@@ -75,6 +75,7 @@ def verify_google_identity(access_token: str | None) -> GoogleIdentity:
     )
     if not isinstance(email, str) or not email.strip():
         raise HttpError.AUTH_SERVICE_UNAVAILABLE.exception()
+    require_own_client(data)
     verified = data.get("verified_email", data.get("email_verified"))
     if verified in (False, "false"):
         raise HttpError.INVALID_TOKEN.exception(headers={"WWW-Authenticate": "Bearer"})

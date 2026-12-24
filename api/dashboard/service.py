@@ -1,19 +1,37 @@
 from sqlalchemy import text
 from database import Database
 from api.dashboard.query import DashboardQuery
-from datetime import date
+from datetime import datetime, timedelta
 import logging
+from zoneinfo import ZoneInfo
+
+from util.http_exceptions import HttpError
 
 logger = logging.getLogger("api.dashboard")
+SEOUL = ZoneInfo("Asia/Seoul")
+MAX_DAYS = 31
 
 
 class DashboardService:
     @staticmethod
-    def get_chart_data(start_date: date, end_date: date):
+    def _date_range(start_date: datetime | None, end_date: datetime | None):
+        """Dates without a zone are Korean time. At most 31 days are read at once."""
+        now = datetime.now(SEOUL)
+        end = end_date or now
+        end = end.replace(tzinfo=SEOUL) if end.tzinfo is None else end
+        start = start_date or end - timedelta(days=7)
+        start = start.replace(tzinfo=SEOUL) if start.tzinfo is None else start
+        if start > end or end - start > timedelta(days=MAX_DAYS):
+            raise HttpError.DASHBOARD_RANGE_INVALID.exception()
+        return start, end
+
+    @staticmethod
+    def get_chart_data(start_date: datetime | None, end_date: datetime | None):
         """
         V3 상위 10개 엔드포인트
         V3 시간대별 요청 분포
         """
+        start_date, end_date = DashboardService._date_range(start_date, end_date)
         try:
             with Database.SessionLocal() as s:
                 date_param = {"start_date": start_date, "end_date": end_date}

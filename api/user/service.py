@@ -6,9 +6,12 @@ from fastapi import HTTPException
 
 from database import Database
 
+from api.user.permission import require_admin
+from api.user.public_identity import email_of, hide_emails
 from api.user.user_function import UserFunction
 from api.user.user_req_models import AddUserReq, ReqUserBlock, ReqUserPenalty, ReqUserReport
 from api.user.user_res_models import UserBlock, UserPenalty, UserReport
+from api.user.withdrawal import erase_member
 from util.kafka_producer import notify_after_commit
 from util.http_exceptions import HttpError
 
@@ -35,9 +38,9 @@ class UserService:
         try:
             with Database.SessionLocal() as s:
                 UserFunction._update_attendance_if_needed(s, user_email)
-                return UserFunction._get_user_data(s, user_email)
+                return hide_emails(s, UserFunction._get_user_data(s, user_email))
         except Exception as e:
-            logger.error(f"get_user_v3 error: {e}", exc_info=True)
+            logger.error("get_user_v3 failed (%s)", type(e).__name__)
             raise HttpError.USER_LOOKUP_UNAVAILABLE.exception() from None
 
     @staticmethod
@@ -46,14 +49,14 @@ class UserService:
             with Database.SessionLocal() as s:
                 user = UserFunction._get_existing_user(s, user_email)
                 if user:
-                    UserFunction._create_delete_user(s, user)
-                    UserFunction.delete_all_user_data(s, user_email)
+                    erase_member(s, user_email)
                     s.commit()
                     return True
                 return False
         except Exception as e:
-            logger.error(f"user_delete_v3 error: {e}", exc_info=True)
-            return None
+            # Database messages contain the address, so only the error type is logged.
+            logger.error("user_delete_v3 failed: %s", type(e).__name__)
+            return False
 
     @staticmethod
     def update_nickname(nickname: str, user_email: str):
@@ -153,13 +156,31 @@ class UserService:
             return None
 
     @staticmethod
+    def _user_blocks(session, user_email: str):
+        """Same shape as ``user_blocks`` of the user-info response."""
+        blocks = (
+            session.query(UserBlock)
+            .filter(UserBlock.request_email == user_email)
+            .all()
+        )
+        return hide_emails(session, [
+            {
+                "blocker_email": block.request_email,
+                "blocked_email": block.target_email,
+                "reason": block.reason,
+                "create_time": block.create_time,
+            }
+            for block in blocks
+        ])
+
+    @staticmethod
     def report_user(request_info: ReqUserReport, user_email: str):
         try:
             with Database.SessionLocal() as s:
                 s.add(
                     UserReport(
                         request_email=user_email,
-                        target_email=request_info.reported_email,
+                        target_email=email_of(s, request_info.reported_id),
                         reason_type=request_info.reason_type,
                         reason=request_info.reason,
                         request_time=datetime.now(),
@@ -167,6 +188,8 @@ class UserService:
                 )
                 s.commit()
                 return {"result": 1}
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(
                 f"report_user_v3: {request_info.model_dump()}, error: {e}",
@@ -181,18 +204,15 @@ class UserService:
                 s.add(
                     UserBlock(
                         request_email=user_email,
-                        target_email=request_info.blocked_email,
+                        target_email=email_of(s, request_info.blocked_id),
                         reason=request_info.reason,
                         create_time=datetime.now(),
                     )
                 )
                 s.commit()
-                update_data = (
-                    s.query(UserBlock)
-                    .filter(UserBlock.request_email == user_email)
-                    .all()
-                )
-                return {"result": update_data}
+                return {"result": UserService._user_blocks(s, user_email)}
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(
                 f"block_user_v3: {request_info.model_dump()}, error: {e}",
@@ -204,23 +224,21 @@ class UserService:
     def unblock_user(request_info: ReqUserBlock, user_email: str):
         try:
             with Database.SessionLocal() as s:
+                target_email = email_of(s, request_info.blocked_id)
                 block_info = (
                     s.query(UserBlock)
                     .filter(
                         UserBlock.request_email == user_email,
-                        UserBlock.target_email == request_info.blocked_email,
+                        UserBlock.target_email == target_email,
                     )
                     .first()
                 )
                 if block_info:
                     s.delete(block_info)
                     s.commit()
-                update_data = (
-                    s.query(UserBlock)
-                    .filter(UserBlock.request_email == user_email)
-                    .all()
-                )
-                return {"result": update_data}
+                return {"result": UserService._user_blocks(s, user_email)}
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(
                 f"unblock_user_v3: {request_info.model_dump()}, error: {e}",
@@ -229,14 +247,16 @@ class UserService:
             return None
 
     @staticmethod
-    def penalty_user(request_info: ReqUserPenalty):
+    def penalty_user(request_info: ReqUserPenalty, admin_email: str):
         try:
             with Database.SessionLocal() as s:
+                require_admin(s, admin_email)
+                target_email = email_of(s, request_info.user_id)
                 end_time = UserFunction.calculate_end_time(request_info.penalty)
                 start_time = datetime.now()
                 s.add(
                     UserPenalty(
-                        email=request_info.user_email,
+                        email=target_email,
                         reason=request_info.reason,
                         start_time=start_time,
                         end_time=end_time,
@@ -246,7 +266,7 @@ class UserService:
                 notify_after_commit(
                     json.dumps(
                         {
-                            "user_email": request_info.user_email,
+                            "user_email": target_email,
                             "start_time": start_time.isoformat(),
                             "end_time": end_time.isoformat() if end_time else None,
                             "noti_type": "penalty_user",
@@ -254,6 +274,8 @@ class UserService:
                     )
                 )
                 return {"result": 1}
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(
                 f"penalty_user_v3: {request_info.model_dump()}, error: {e}",
@@ -266,7 +288,7 @@ class UserService:
         try:
             limit, offset = 10, (page_num - 1) * 10
             with Database.SessionLocal() as s:
-                return fn(s, user_email, limit, offset)
+                return hide_emails(s, fn(s, user_email, limit, offset))
         except Exception as e:
             logger.error(f"get_my_page_{label}_v3 error: {e}", exc_info=True)
             return None

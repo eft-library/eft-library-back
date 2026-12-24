@@ -1,10 +1,10 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ChatRequest(BaseModel):
-    session_id: str
-    query: str
-    lang: str = "ko"
-    domain: str | None = None
-    rag_limit: int | None = None
-    history_limit: int | None = None
+    session_id: str = Field(min_length=1, max_length=100)
+    query: str = Field(min_length=1, max_length=500)
+    lang: str = Field(default="ko", max_length=10)
+    domain: str | None = Field(default=None, max_length=50)
+    rag_limit: int | None = Field(default=None, le=20)
+    history_limit: int | None = Field(default=None, le=20)

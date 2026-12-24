@@ -2,6 +2,7 @@ from datetime import datetime
 import json
 import logging
 
+from fastapi import HTTPException
 from nanoid import generate
 from sqlalchemy import text
 
@@ -12,7 +13,10 @@ from api.comment.comment_req_models import (
 )
 from api.comment.comment_res_models import CommentReport
 from api.comment.util import CommentUtil
+from api.user.permission import require_admin, require_not_restricted
+from api.user.public_identity import hide_emails
 from database import Database
+from util.http_exceptions import HttpError
 from util.kafka_producer import notify_after_commit
 
 logger = logging.getLogger("api.comment")
@@ -23,6 +27,7 @@ class CommentService:
     def insert_parent_comment(request_info: InsertParentComment, user_email: str):
         try:
             with Database.SessionLocal() as s:
+                require_not_restricted(s, user_email)
                 new_id = generate(size=12)
                 bigint_post_id = int(request_info.post_id)
                 s.execute(
@@ -34,9 +39,13 @@ class CommentService:
                         "user_email": user_email,
                     },
                 )
+                author_email = s.scalar(
+                    text("SELECT user_email FROM community_posts WHERE id = :post_id"),
+                    {"post_id": bigint_post_id},
+                )
                 s.commit()
 
-                if request_info.post_author_email != user_email:
+                if author_email != user_email:
                     notify_after_commit(
                         json.dumps(
                             {
@@ -51,6 +60,8 @@ class CommentService:
                     )
 
                 return {"result": 1}
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(
                 f"insert_parent_comment_v3: {request_info.model_dump()}, error: {e}",
@@ -62,6 +73,7 @@ class CommentService:
     def insert_child_comment(request_info: InsertChildComment, user_email: str):
         try:
             with Database.SessionLocal() as s:
+                require_not_restricted(s, user_email)
                 new_id = generate(size=12)
                 bigint_post_id = int(request_info.post_id)
                 s.execute(
@@ -74,9 +86,13 @@ class CommentService:
                         "user_email": user_email,
                     },
                 )
+                author_email = s.scalar(
+                    text("SELECT user_email FROM community_posts WHERE id = :post_id"),
+                    {"post_id": bigint_post_id},
+                )
                 s.commit()
 
-                if request_info.post_author_email != user_email:
+                if author_email != user_email:
                     notify_after_commit(
                         json.dumps(
                             {
@@ -92,6 +108,8 @@ class CommentService:
                     )
 
                 return {"result": 1}
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(
                 f"insert_child_comment_v3: {request_info.model_dump()}, error: {e}",
@@ -145,8 +163,8 @@ class CommentService:
                 )
 
                 return {
-                    "comments": [dict(row) for row in comments.mappings()],
-                    "issue_comments": [dict(row) for row in issue_comments.mappings()],
+                    "comments": hide_emails(s, [dict(row) for row in comments.mappings()]),
+                    "issue_comments": hide_emails(s, [dict(row) for row in issue_comments.mappings()]),
                     "total": total,
                     "max_page_count": max_page_count,
                     "current_page_num": current_page_num,
@@ -156,19 +174,24 @@ class CommentService:
             return None
 
     @staticmethod
-    def update_comment(comment_id: str, contents: str):
+    def update_comment(comment_id: str, contents: str, user_email: str):
         try:
             with Database.SessionLocal() as s:
-                s.execute(
+                require_not_restricted(s, user_email)
+                updated = s.execute(
                     text(CommentUtil.update_comment()),
                     {
                         "comment_id": comment_id,
                         "contents": contents,
+                        "user_email": user_email,
                         "update_time": datetime.now(),
                     },
                 )
+                CommentService._require_changed(s, updated, comment_id)
                 s.commit()
                 return {"result": 1}
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(
                 f"update_comment_v3: {comment_id}, {contents}, error: {e}",
@@ -177,27 +200,45 @@ class CommentService:
             return None
 
     @staticmethod
-    def delete_comment_by_user(comment_id: str):
+    def delete_comment_by_user(comment_id: str, user_email: str):
         return CommentService._delete_comment(
-            comment_id, CommentUtil.delete_comment_by_user(), "user"
+            comment_id, CommentUtil.delete_comment_by_user(), "user", user_email
         )
 
     @staticmethod
-    def delete_comment_by_admin(comment_id: str):
+    def delete_comment_by_admin(comment_id: str, user_email: str):
         return CommentService._delete_comment(
-            comment_id, CommentUtil.delete_comment_by_admin(), "admin"
+            comment_id, CommentUtil.delete_comment_by_admin(), "admin", user_email
         )
 
     @staticmethod
-    def _delete_comment(comment_id: str, sql: str, delete_type: str):
+    def _require_changed(session, result, comment_id: str):
+        """The UPDATE is limited to the caller's own row; explain why nothing changed."""
+        if result.rowcount:
+            return
+        exists = session.scalar(
+            text("SELECT 1 FROM community_comments WHERE id = :comment_id"),
+            {"comment_id": comment_id},
+        )
+        if exists is None:
+            raise HttpError.COMMENT_NOT_FOUND.exception()
+        raise HttpError.COMMENT_OWNER_REQUIRED.exception()
+
+    @staticmethod
+    def _delete_comment(comment_id: str, sql: str, delete_type: str, user_email: str):
         try:
             with Database.SessionLocal() as s:
-                s.execute(
-                    text(sql),
-                    {"comment_id": comment_id, "update_time": datetime.now()},
-                )
+                params = {"comment_id": comment_id, "update_time": datetime.now()}
+                if delete_type == "admin":
+                    require_admin(s, user_email)
+                else:
+                    params["user_email"] = user_email
+                deleted = s.execute(text(sql), params)
+                CommentService._require_changed(s, deleted, comment_id)
                 s.commit()
                 return {"result": 1}
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(
                 f"delete_comment_by_{delete_type}_v3: {comment_id}, error: {e}",
@@ -264,11 +305,17 @@ class CommentService:
     def report_comment(request_info: ReqCommentReport, user_email: str):
         try:
             with Database.SessionLocal() as s:
+                target_email = s.scalar(
+                    text("SELECT user_email FROM community_comments WHERE id = :comment_id"),
+                    {"comment_id": request_info.comment_id},
+                )
+                if target_email is None:
+                    raise HttpError.COMMENT_NOT_FOUND.exception()
                 s.add(
                     CommentReport(
                         target_comment_id=request_info.comment_id,
                         request_email=user_email,
-                        target_email=request_info.reported_email,
+                        target_email=target_email,
                         reason_type=request_info.reason_type,
                         reason=request_info.reason,
                         create_time=datetime.now(),
@@ -276,6 +323,8 @@ class CommentService:
                 )
                 s.commit()
                 return {"result": 1}
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(
                 f"report_comment_v3: {request_info.model_dump()}, error: {e}",

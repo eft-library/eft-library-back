@@ -52,7 +52,6 @@ class HomeQuery:
         return """
             select cp.id::text AS id,
                    cp.slug,
-                   cp.user_email,
                    cp.category,
                    cp.title
             from community_posts cp

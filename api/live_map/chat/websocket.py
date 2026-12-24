@@ -55,6 +55,11 @@ async def transaction(email, operation):
     return await run_in_threadpool(execute)
 
 
+def load_online_users():
+    with Database.SessionLocal() as session:
+        return ChatService(session).online_users()
+
+
 def connection_state(service, user):
     return {'party_room_id': str(room_id) if (room_id := service.current_room(user)) else None,
             'invitations': service.invitations(user, None),
@@ -194,7 +199,7 @@ async def chat_socket(websocket):
                     published = asyncio.create_task(pubsub.get_message(ignore_subscribe_messages=True, timeout=1))
                     tasks.add(published)
                 if now - last_presence >= 2:
-                    current_users, _ = await transaction(email, lambda s, u: s.online_users())
+                    current_users = await run_in_threadpool(get_chat_store().shared_online_users, load_online_users)
                     if current_users != online_users:
                         online_users = current_users
                         await send_packet(websocket, build_event('online_users_updated', online_users))

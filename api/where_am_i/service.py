@@ -30,8 +30,7 @@ class WhereAmIService:
                 return result
         except Exception as e:
             logger.error(
-                f"check_wpf_user_v3 error: {e}",
-                exc_info=True,
+                "check_wpf_user_v3 failed (%s)", type(e).__name__,
             )
             return None
 
@@ -55,15 +54,11 @@ class WhereAmIService:
                                             request_id=request_id)
                     return True
             else:
-                logger.warning(
-                    "send_location_v3 존재하지 않는 사용자: email=%r",
-                    req.email,
-                )
+                logger.warning("send_location_v3 존재하지 않는 사용자")
                 return None
         except Exception as e:
             logger.error(
-                f"send_location_v3: {req.model_dump()}, error: {e}",
-                exc_info=True,
+                "send_location_v3 failed (%s)", type(e).__name__,
             )
             return None
 
@@ -101,10 +96,7 @@ class WhereAmIService:
     async def send_log_location(req: LogLocationRequest):
         try:
             if not WhereAmIService.check_wpf_user(req.email):
-                logger.warning(
-                    "send_log_location_v3 존재하지 않는 사용자: email=%r",
-                    req.email,
-                )
+                logger.warning("send_log_location_v3 존재하지 않는 사용자")
                 return None
 
             await send_wpf_log_location(
@@ -114,7 +106,6 @@ class WhereAmIService:
             return True
         except Exception as e:
             logger.error(
-                f"send_log_location_v3: {req.model_dump()}, error: {e}",
-                exc_info=True,
+                "send_log_location_v3 failed (%s)", type(e).__name__,
             )
             return None

@@ -33,13 +33,12 @@ class PostDelete(BaseModel):
 
 
 class FollowUser(BaseModel):
-    following_user_email: str
+    following_id: str
     nickname: str
 
 
 class CheckFollow(BaseModel):
-    following_user_email: str
-    user_email: str
+    following_id: str
 
 
 class GetUpdatePostDetail(BaseModel):
@@ -48,13 +47,11 @@ class GetUpdatePostDetail(BaseModel):
 
 class GetPostDetail(BaseModel):
     url: str
-    user_email: str
     page_category: str
     compact: bool = False
 
 
 class ReqPostReport(BaseModel):
     post_id: str
-    reported_email: str
     reason_type: str
     reason: str

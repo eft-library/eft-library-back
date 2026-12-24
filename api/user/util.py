@@ -1,3 +1,4 @@
+from api.community.util import CommunityUtil
 from util.auth import verify_google_access_token
 from dotenv import load_dotenv
 
@@ -15,6 +16,7 @@ class PlatformUserUtil:
     def get_user_info_with_penalty():
         return """
             SELECT ui.email,
+                   ui.public_id::text AS user_id,
                    ui.is_admin,
                    ui.attendance_count,
                    ui.nickname,
@@ -41,7 +43,7 @@ class PlatformUserUtil:
             ) up ON TRUE
             LEFT JOIN user_block ub ON ui.email = ub.request_email
             WHERE ui.email = :user_email
-            GROUP BY ui.email, ui.is_admin, ui.attendance_count, ui.nickname, ui.create_time,
+            GROUP BY ui.email, ui.public_id, ui.is_admin, ui.attendance_count, ui.nickname, ui.create_time,
                      ui.last_update_nickname, up.start_time, up.end_time, up.reason, ub.create_time
             ORDER BY ub.create_time desc
             LIMIT 1
@@ -84,9 +86,10 @@ class PlatformUserUtil:
 
     @staticmethod
     def get_my_page_posts():
-        return """
+        return f"""
             select cp.id::text AS id, cp.slug, ui.nickname, cp.user_email, cp.category,
-                   cp.title, cp.contents, cp.thumbnail, cp.delete_by_user, cp.delete_by_admin,
+                   cp.title, {CommunityUtil.post_preview_sql("cp.contents")} AS contents,
+                   {CommunityUtil.thumbnail_url_sql()} AS thumbnail, cp.delete_by_user, cp.delete_by_admin,
                    cpv.view_count,
                    coalesce((SELECT COUNT(*) FROM community_comments cc WHERE cc.post_id = cp.id), 0) AS comment_count,
                    coalesce((SELECT SUM(CASE WHEN cpr.reaction_type = 1 THEN 1 WHEN cpr.reaction_type = 0 THEN -1 ELSE 0 END)
@@ -110,9 +113,10 @@ class PlatformUserUtil:
 
     @staticmethod
     def get_my_page_bookmarks():
-        return """
+        return f"""
             select cpb.post_id::text AS id, cp.slug, ui.nickname, cp.user_email, cp.category,
-                   cp.title, cp.contents, cp.thumbnail, cp.delete_by_user, cp.delete_by_admin,
+                   cp.title, {CommunityUtil.post_preview_sql("cp.contents")} AS contents,
+                   {CommunityUtil.thumbnail_url_sql()} AS thumbnail, cp.delete_by_user, cp.delete_by_admin,
                    cpv.view_count, cpb.create_time,
                    coalesce((SELECT COUNT(*) FROM community_comments cc WHERE cc.post_id = cp.id), 0) AS comment_count,
                    coalesce((SELECT SUM(CASE WHEN cpr.reaction_type = 1 THEN 1 WHEN cpr.reaction_type = 0 THEN -1 ELSE 0 END)
@@ -157,7 +161,7 @@ class PlatformUserUtil:
 
     @staticmethod
     def get_my_page_comments():
-        return """
+        return f"""
             WITH comment_count AS (
                 SELECT post_id, COUNT(*) AS comment_count
                 FROM community_comments
@@ -170,8 +174,10 @@ class PlatformUserUtil:
                 GROUP BY post_id
             )
             SELECT cp.id::text AS id, cp.slug, cp.user_email, cp.category, ui.nickname, cp.title,
-                   cp.contents, cpv.view_count, COALESCE(cc.comment_count, 0) AS comment_count,
-                   COALESCE(r.reaction_score, 0) AS reaction_score, cp.thumbnail,
+                   {CommunityUtil.post_preview_sql("cp.contents")} AS contents,
+                   cpv.view_count, COALESCE(cc.comment_count, 0) AS comment_count,
+                   COALESCE(r.reaction_score, 0) AS reaction_score,
+                   {CommunityUtil.thumbnail_url_sql()} AS thumbnail,
                    cp.delete_by_user, cp.delete_by_admin, cp.create_time, cp.update_time,
                    json_build_object(
                        'id', c.id, 'contents', c.contents, 'user_email', c.user_email,
@@ -256,11 +262,4 @@ class PlatformUserUtil:
             UPDATE user_notifications
             SET is_read = TRUE
             WHERE id = ANY(:ids)
-        """
-
-    @staticmethod
-    def delete_user_roadmap():
-        return """
-            DELETE FROM user_roadmap
-            WHERE email = :email
         """

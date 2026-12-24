@@ -20,11 +20,11 @@ class HttpAuthTest(unittest.TestCase):
         app.include_router(roadmap_router, prefix='/api/roadmap')
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
-        env = patch.dict(os.environ, {'GOOGLE_TOKEN_INFO_URL': 'https://auth.example.test/tokeninfo'})
+        env = patch.dict(os.environ, {'GOOGLE_TOKEN_INFO_URL': 'https://auth.example.test/tokeninfo', 'GOOGLE_CLIENT_IDS': 'test-client'})
         env.start()
         self.addCleanup(env.stop)
         upstream = patch('util.auth.requests.get', return_value=Mock(
-            status_code=200, json=lambda: {'email': 'user@example.test'}))
+            status_code=200, json=lambda: {'email': 'user@example.test', 'aud': 'test-client'}))
         self.upstream = upstream.start()
         self.addCleanup(upstream.stop)
         self.headers = {'Authorization': 'Bearer test-token'}
@@ -75,7 +75,7 @@ class HttpAuthTest(unittest.TestCase):
 
     def test_unverified_email_is_401_and_missing_configuration_is_503(self):
         for key in ('verified_email', 'email_verified'):
-            self.upstream.return_value = Mock(status_code=200, json=lambda: {'email':'user@example.test',key:False})
+            self.upstream.return_value = Mock(status_code=200, json=lambda: {'email':'user@example.test','aud':'test-client',key:False})
             self.assertEqual(self.user_info().status_code, 401)
         self.upstream.reset_mock()
         with patch.dict(os.environ, {'GOOGLE_TOKEN_INFO_URL': ''}):

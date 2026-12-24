@@ -15,7 +15,9 @@ from fastapi import WebSocketDisconnect
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from api.user.public_identity import drop_emails
 from util.http_exceptions import HttpError
+from util.location_auth import accept_once
 
 logger = logging.getLogger('ws.location.v3')
 LOCATION_TYPES = {'wpf_location', 'wpf_log_location'}
@@ -121,7 +123,7 @@ async def send_wpf_raid_state(user_email, state):
 
 async def websocket_handler(websocket, user_email):
     """Each tab owns its subscriber, send lock, and cleanup; no shared user task."""
-    await websocket.accept()
+    await accept_once(websocket)
     connection_id = str(uuid4())
     client = get_location_redis()
     send_lock = asyncio.Lock()
@@ -157,7 +159,7 @@ async def websocket_handler(websocket, user_email):
         if build_event.get('type') in LOCATION_TYPES | {'wpf_raid_state'}:
             socket_packet = dict(build_event, replayed=replayed)
         else:
-            socket_packet = {'type': 'message', 'data': build_event}
+            socket_packet = {'type': 'message', 'data': drop_emails(build_event)}
         await send(socket_packet)
         if dedup_key:
             seen.append(dedup_key)
@@ -213,7 +215,7 @@ async def websocket_handler(websocket, user_email):
                                 notifications.append(json.loads(raw))
                             except (ValueError, TypeError):
                                 logger.warning('invalid_pending_notification connection_id=%s', connection_id, exc_info=True)
-                        await send({'type': 'init', 'notifications': notifications[::-1]})
+                        await send({'type': 'init', 'notifications': drop_emails(notifications[::-1])})
                         initialized = True
                     await restore()
                     delay = 1

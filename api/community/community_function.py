@@ -27,7 +27,8 @@ class CommunityFunction:
             text(CommunityUtil.get_post_detail()),
             {"post_id": post_id, "user_email": user_email},
         )
-        return [dict(row) for row in result.mappings()][0]
+        row = result.mappings().first()
+        return dict(row) if row is not None else None
 
     @staticmethod
     def fetch_author_meta(session, post_id: int, user_email: str):
@@ -110,7 +111,7 @@ class CommunityFunction:
         return int(id_str)
 
     @staticmethod
-    def get_search_sql(search_type: str, *, preview: bool = False):
+    def get_search_sql(search_type: str, *, preview: bool = True):
         contents = CommunityUtil.post_preview_sql("cp.contents") if preview else "cp.contents"
         thumbnail = CommunityUtil.thumbnail_url_sql() if preview else "cp.thumbnail"
         comment_contents = CommunityUtil.post_preview_sql("c.contents") if preview else "c.contents"

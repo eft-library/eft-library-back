@@ -42,10 +42,11 @@ app.add_middleware(ApiPerformanceMiddleware, prefix=os.getenv("API_PREFIX", ""))
 
 
 @app.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket, token: str = Query(...)):
+async def websocket_endpoint(websocket: WebSocket, token: str | None = Query(None)):
     """
     로그인한 사용자만 WebSocket 연결
-    토큰은 query param으로 전달
+    토큰은 연결 뒤 첫 메시지로 전달: {"type": "auth", "token": "..."}
+    query param 은 이미 열려 있던 화면을 위해 남겨 둔 옛 방식 (주소는 접속 기록에 남는다)
     """
     user_email = await authenticate_location_socket(websocket, token)
     if not user_email:

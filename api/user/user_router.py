@@ -42,7 +42,8 @@ def get_user(token: str = Depends(oauth2_scheme)):
     return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
 
 
-@router.get("/v3/delete", include_in_schema=False)
+@router.post("/v3/delete", include_in_schema=False)
+@router.get("/v3/delete", include_in_schema=False)  # Until every open tab uses POST.
 def delete_user(token: str = Depends(oauth2_scheme)):
     user_email = UserUtil.verify_google_token(access_token=token)
     if user_email:
@@ -116,7 +117,7 @@ def unblock_user(request_info: ReqUserBlock, token: str = Depends(oauth2_scheme)
 def penalty_user(request_info: ReqUserPenalty, token: str = Depends(oauth2_scheme)):
     user_email = UserUtil.verify_google_token(access_token=token)
     if user_email:
-        result = UserService.penalty_user(request_info)
+        result = UserService.penalty_user(request_info, user_email)
         if result is None:
             return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
         return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)

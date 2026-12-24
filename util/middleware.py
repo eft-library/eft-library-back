@@ -1,4 +1,5 @@
 import json
+from ipaddress import ip_address
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -29,22 +30,25 @@ load_dotenv()
 API_RATE_LIMIT_PER_MINUTE = int(os.getenv("API_RATE_LIMIT_PER_MINUTE", "1000"))
 
 
+# Uvicorn already resolves forwarded addresses from trusted peers. Only accept
+# an additional proxy header when the remaining peer is explicitly trusted.
+CLIENT_IP_HEADER = os.getenv("CLIENT_IP_HEADER", "x-real-ip")
+CLIENT_IP_TRUSTED_PROXIES = {
+    value.strip()
+    for value in os.getenv("CLIENT_IP_TRUSTED_PROXIES", "127.0.0.1,::1").split(",")
+    if value.strip()
+}
+
+
 def get_real_ip(request) -> str:
-    # Cloudflare 사용 시
-    if cf_ip := request.headers.get("cf-connecting-ip"):
-        return cf_ip
-
-    # Nginx X-Real-IP
-    if real_ip := request.headers.get("x-real-ip"):
-        return real_ip
-
-    # X-Forwarded-For (첫 번째 = 실제 클라이언트)
-    forwarded_for = request.headers.get("x-forwarded-for", "")
-    if forwarded_for:
-        return forwarded_for.split(",")[0].strip()
-
-    # fallback
-    return request.client.host if request.client else "unknown"
+    peer = request.client.host if request.client else "unknown"
+    if peer in CLIENT_IP_TRUSTED_PROXIES:
+        forwarded = request.headers.get(CLIENT_IP_HEADER, "").strip()
+        try:
+            return str(ip_address(forwarded))
+        except ValueError:
+            pass
+    return peer
 
 
 class KafkaProducerMiddleware(BaseHTTPMiddleware):
@@ -68,14 +72,14 @@ class KafkaProducerMiddleware(BaseHTTPMiddleware):
                 if BLOCK_EXT.search(param_value) or BLOCK_TRAVERSAL.search(param_value):
                     logger.warning(
                         f"BLOCKED (param) - {real_ip} - {request.method} {path}?"
-                        f"{param_name}={param_value}"
+                        f"{param_name}"
                     )
                     return Response(status_code=410)
 
         # 3. 디렉토리 트래버설 검사 (전체 URL)
         full_url = str(request.url)
         if BLOCK_TRAVERSAL.search(full_url):
-            logger.warning(f"BLOCKED (traversal) - {real_ip} - {full_url}")
+            logger.warning(f"BLOCKED (traversal) - {real_ip} - {path}")
             return Response(status_code=410)
 
         # Rate limiting

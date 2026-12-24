@@ -104,7 +104,6 @@ class UserFunction:
                 ),
             },
         )
-        logger.info("User info upsert: email=%r", account_email)
         if session.execute(stmt.returning(User.email)).scalar_one_or_none() is None:
             raise HttpError.INVALID_TOKEN.exception(headers={"WWW-Authenticate": "Bearer"})
         session.commit()
@@ -132,16 +131,6 @@ class UserFunction:
         )
         session.execute(stmt)
         session.commit()
-
-    @staticmethod
-    def _create_delete_user(session, user: User):
-        session.delete(user)
-
-    @staticmethod
-    def delete_all_user_data(session, email: str):
-        param = {"email": email}
-        session.execute(text(PlatformUserUtil.delete_user_roadmap()), param)
-        return True
 
     @staticmethod
     def _get_user_data(session, user_email: str):

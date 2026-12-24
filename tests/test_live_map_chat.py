@@ -693,6 +693,26 @@ class ChatPostgresTest(postgres_tests.PartyPostgresTest):
                     break
 
 
+    def test_sockets_share_one_online_user_lookup(self):
+        store, calls = self.chat_store, []
+
+        def load():
+            calls.append(threading.get_ident())
+            return [{'id': str(len(calls))}]
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda _: store.shared_online_users(load), range(100)))
+        self.assertEqual((len(calls), results[0], results[-1]), (1, [{'id': '1'}], [{'id': '1'}]))
+        store._online_users_until = 0
+        with store._online_users_lock:
+            # A refresh is running elsewhere: do not wait for it.
+            self.assertEqual(store.shared_online_users(load), [{'id': '1'}])
+        self.assertEqual(store.shared_online_users(load), [{'id': '2'}])
+        store._online_users_until = 0
+        with self.assertRaises(ZeroDivisionError):
+            store.shared_online_users(lambda: 1 / 0)
+        self.assertEqual(store.shared_online_users(load), [{'id': '3'}])
+
     def test_connection_history_tracks_heartbeat_tabs_and_close(self):
         path = '/chat/admin/connections'
         self.assertEqual(self.chat_request('GET', path, user='member').status_code, 403)

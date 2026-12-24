@@ -18,6 +18,7 @@ from api.community.community_req_models import (
 from api.community.service import CommunityService
 from api.constants import Message
 from api.response import CustomResponse
+from api.user.public_identity import viewer_email
 from api.user.util import UserUtil
 from util.constants import HTTPCode
 
@@ -29,8 +30,9 @@ oauth2_scheme = BearerToken(tokenUrl="token", auto_error=False)
 
 
 @router.post("/v3/upload-image", include_in_schema=False)
-async def upload_image(file: UploadFile = File(...)):
-    result = CommunityService.upload_image(file)
+def upload_image(file: UploadFile = File(...), token: str = Depends(oauth2_scheme)):
+    user_email = UserUtil.verify_google_token(access_token=token)
+    result = CommunityService.upload_image(user_email, file)
     if result is None:
         raise HttpError.IMAGE_PROCESSING_FAILED.exception()
     return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
@@ -52,12 +54,11 @@ def get_posts(
     category: str,
     page_num: Annotated[int, Query(ge=1)],
     token: Optional[str] = Depends(oauth2_scheme),
-    preview: bool = False,
 ):
     user_email: Optional[str] = None
     if token:
         user_email = UserUtil.verify_google_token(access_token=token)
-    result = CommunityService.get_posts(category, page_num, user_email, preview=preview)
+    result = CommunityService.get_posts(category, page_num, user_email)
     if result is None:
         return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
     return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
@@ -69,22 +70,21 @@ def get_search_posts(
     word: str,
     search_type: str,
     token: Optional[str] = Depends(oauth2_scheme),
-    preview: bool = False,
 ):
     user_email: Optional[str] = None
     if token:
         user_email = UserUtil.verify_google_token(access_token=token)
-    result = CommunityService.get_search(search_type, word, page_num, user_email, preview=preview)
+    result = CommunityService.get_search(search_type, word, page_num, user_email)
     if result is None:
         return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
     return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
 
 
 @router.post("/v3/detail")
-def get_posts_detail(request_info: GetPostDetail):
+def get_posts_detail(request_info: GetPostDetail, token: Optional[str] = Depends(oauth2_scheme)):
     result = CommunityService.get_detail_post(
         request_info.url,
-        request_info.user_email,
+        viewer_email(token),
         request_info.page_category,
         compact=request_info.compact,
     )
@@ -94,22 +94,22 @@ def get_posts_detail(request_info: GetPostDetail):
 
 
 @router.get("/v3/side-post")
-def get_side_post(
-    token: Optional[str] = Depends(oauth2_scheme), preview: bool = False
-):
+def get_side_post(token: Optional[str] = Depends(oauth2_scheme)):
     user_email: Optional[str] = None
     if token:
         user_email = UserUtil.verify_google_token(access_token=token)
-    result = CommunityService.get_side_info(user_email, preview=preview)
+    result = CommunityService.get_side_info(user_email)
     if result is None:
         return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
     return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
 
 
 @router.post("/v3/detail-meta-data")
-def get_posts_detail_meta_data(request_info: GetPostDetail):
+def get_posts_detail_meta_data(
+    request_info: GetPostDetail, token: Optional[str] = Depends(oauth2_scheme)
+):
     result = CommunityService.get_detail_post_meta_data(
-        request_info.url, request_info.user_email
+        request_info.url, viewer_email(token)
     )
     if result is None:
         return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
@@ -161,10 +161,9 @@ def follow_user(request_info: FollowUser, token: str = Depends(oauth2_scheme)):
 
 
 @router.post("/v3/check-follow", include_in_schema=False)
-def check_follow(request_info: CheckFollow):
-    result = CommunityService.check_user_following(
-        request_info.following_user_email, request_info.user_email
-    )
+def check_follow(request_info: CheckFollow, token: str = Depends(oauth2_scheme)):
+    user_email = UserUtil.verify_google_token(access_token=token)
+    result = CommunityService.check_user_following(request_info.following_id, user_email)
     if result is None:
         return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
     return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
@@ -209,7 +208,7 @@ def delete_post_by_admin(
 ):
     user_email = UserUtil.verify_google_token(access_token=token)
     if user_email:
-        result = CommunityService.delete_post_by_admin(request_info.post_id)
+        result = CommunityService.delete_post_by_admin(request_info.post_id, user_email)
         if result is None:
             return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
         return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
@@ -222,7 +221,7 @@ def delete_post_by_user(
 ):
     user_email = UserUtil.verify_google_token(access_token=token)
     if user_email:
-        result = CommunityService.delete_post_by_user(request_info.post_id)
+        result = CommunityService.delete_post_by_user(request_info.post_id, user_email)
         if result is None:
             return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
         return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)

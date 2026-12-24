@@ -361,7 +361,7 @@ class PartySecurityTest(unittest.TestCase):
             limiter.consume("user@example.test", "join:room", 5)
         self.assertEqual(result.exception.status_code, 503)
 
-    @patch.dict("os.environ", {"GOOGLE_TOKEN_INFO_URL": "https://auth.example.test/tokeninfo"})
+    @patch.dict("os.environ", {"GOOGLE_TOKEN_INFO_URL": "https://auth.example.test/tokeninfo", "GOOGLE_CLIENT_IDS": "test-client"})
     @patch("api.live_map.party.security.requests.get")
     def test_authentication_rejects_invalid_token_and_times_out(self, get):
         credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="private-token")
@@ -370,11 +370,11 @@ class PartySecurityTest(unittest.TestCase):
             authenticate_party_user(credentials)
         self.assertEqual(result.exception.status_code, 401)
         get.return_value.status_code = 200
-        get.return_value.json.return_value = {"email": "user@example.test", "verified_email": "false"}
+        get.return_value.json.return_value = {"email": "user@example.test", "aud": "test-client", "verified_email": "false"}
         with self.assertRaises(HTTPException) as result:
             authenticate_party_user(credentials)
         self.assertEqual(result.exception.status_code, 401)
-        get.return_value.json.return_value = {"email": "user@example.test", "verified_email": True}
+        get.return_value.json.return_value = {"email": "user@example.test", "aud": "test-client", "verified_email": True}
         self.assertEqual(authenticate_party_user(credentials), "user@example.test")
         get.side_effect = requests.Timeout()
         with self.assertRaises(HTTPException) as result:

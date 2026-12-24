@@ -169,6 +169,9 @@ python -m pip install 'fastapi[all]' sqlalchemy psycopg2-binary python-dotenv \
 | `V3_DB_NAME`                                                | 정규화된 V3 데이터베이스 이름                                                 |
 | `DB_NAME`                                                   | 남아 있는 레거시 경로용 데이터베이스 이름                                     |
 | `GOOGLE_TOKEN_INFO_URL`                                     | Google access token 검증 URL                                                  |
+| `GOOGLE_CLIENT_IDS`                                         | 필수. 프런트 Google OAuth Client ID 목록(쉼표 구분)                            |
+| `CLIENT_IP_HEADER`, `CLIENT_IP_TRUSTED_PROXIES`                | 프록시가 덮어쓰는 IP 헤더와 신뢰할 직접 연결 IP 목록. 기본값 `x-real-ip`, `127.0.0.1,::1` |
+| `CHAT_SESSION_PER_MINUTE`, `CHAT_TOTAL_PER_MINUTE`             | 챗봇 분당 대화별·전체 요청 제한. 기본값 각각 10, 60                              |
 | `REDIS_HOST`                                                | 위치·알림 연결에 사용. `host:port` 형식으로 설정하면 코드가 `redis://`를 붙임 |
 | `REDIS_URL`                                                 | 파티·채팅 Redis URL. 미설정 시 해당 기능은 `REDIS_HOST`를 사용                |
 | `BOOTSTRAP_SERVER`                                          | Kafka broker 주소                                                             |
@@ -233,3 +236,44 @@ HTTP API는 `util/auth.py`의 `BearerToken`과 `verify_google_access_token`을 �
 - 인증 오류 후 저장 요청을 서버에서 자동 재실행하지 않습니다.
 
 검증: `.venv/bin/python -m unittest tests.test_http_auth -v`
+
+
+## 보안·최적화 패치 배포 (2026-12-23)
+
+### 배포 준비
+
+- 프런트에서 실제 발급에 사용하는 Google OAuth Client ID를 모든 백엔드 worker의 `GOOGLE_CLIENT_IDS`에 설정합니다. 여러 Client ID가 필요하면 쉼표로 구분합니다. 미설정 시 HTTP·위치·파티 인증은 503으로 실패하고, 다른 Client ID의 토큰은 401로 거부합니다.
+- Redis는 이미지 업로드와 챗봇 횟수 제한에도 사용됩니다. 장애 시 해당 기능은 503으로 응답합니다.
+- Uvicorn이 신뢰하는 프록시의 forwarded IP를 우선 사용합니다. 직접 연결 상대가 `CLIENT_IP_TRUSTED_PROXIES`에 있을 때만 `CLIENT_IP_HEADER`의 유효한 IP를 추가로 신뢰합니다. 실제 운영 프록시가 해당 헤더를 덮어쓰는지, IP가 여러 사용자에게서 정상적으로 구분되는지 확인합니다.
+- DB 접속 설정, SSL, Swagger, CORS 및 Kafka Producer는 기존 설정을 사용합니다. Kafka topic과 알림 payload 키는 유지합니다.
+
+### 배포 순서
+
+1. 프런트 이미지 업로드 요청에 Bearer 토큰을 포함하도록 먼저 배포합니다(03).
+2. 정규화 DB에 [공개 회원 ID 마이그레이션](sql/migrations/20261223_user_public_id.sql)을 적용합니다. 기존 회원에는 임의 UUID가 부여되고 신규 회원에는 기본값이 생성됩니다. 기존 데이터 건수 및 유일성을 확인합니다.
+3. 백엔드와 02·07b 대응 프런트를 같은 배포 구간에 반영합니다. 03 대응 프런트가 먼저 준비되어야 합니다. 08·15 대응 프런트는 백엔드 배포 후 반영할 수 있습니다.
+4. 이전 HTML·페이지 캐시를 비우고 일반 사용자 및 관리자의 로그인, 글·댓글 작성/삭제, 신고·팔로우·차단, 이미지 업로드, 대시보드, 위치 연결을 확인합니다.
+
+### 프런트 API 연동 사항
+
+| 기능 | 변경 사항 |
+| --- | --- |
+| 글·댓글·팔로우·알림·마이페이지 | 공개 응답의 회원 이메일 필드를 공개 UUID 필드로 전환(예: `user_email` → `user_id`, `author_email` → `author_id`). 본인 이메일은 유지 |
+| 팔로우 및 팔로우 확인 | 요청에 `following_id`, Bearer 인증 사용. 기존 회원 이메일 요청 필드 제거 |
+| 회원 신고·차단·차단 해제·제재 | 각각 `reported_id`, `blocked_id`, `user_id` 사용 |
+| 글 상세·댓글 조회·글 메타데이터 | 요청 본문의 조회자 이메일 제거. 로그인 사용자 정보는 Bearer 토큰에서 확인 |
+| 글/댓글 신고 및 새 댓글 | 대상 작성자 이메일 필드 제거. 서버에서 게시글·댓글 ID로 확인 |
+| 이미지 업로드 | Bearer 인증 필수. 한 장 최대 10 MiB / 5천만 화소, 회원당 하루 100회 |
+| 대시보드 | 관리자 Bearer 인증 필수, 최대 31일 조회 |
+| 회원 탈퇴 | `POST /api/user/v3/delete` 사용. 전환 기간 동안 이전 GET도 지원 |
+| 글 목록·검색·마이페이지 | `contents`는 미리보기로 제공. 원문은 상세 API 사용 |
+| 챗봇 | 질문 500자, 대화당 분당 10회, 전체 분당 60회 기본 제한. HTTP 429 대응 |
+| 위치 WebSocket | 연결 후 첫 메시지로 `{"type":"auth","token":"..."}` 전달. 전환 기간 기존 query token도 지원 |
+
+### 별도 검토
+
+- [탈퇴 잔여 자료 정리 SQL](sql/maintenance/delete_withdrawn_leftovers.sql)은 기존 데이터 삭제를 포함하므로 백업 및 삭제 건수 확인 후 별도로 실행합니다.
+- [인라인 이미지 이전 스크립트](scripts/move_inline_images.py)는 기존 글의 이미지 변환 및 저장소 업로드를 포함하므로 별도 검토 후 실행합니다. 기본 모드는 확인용이며 `--apply`가 실제 반영입니다. 신규·수정 글에 포함된 이미지는 용량과 화소 제한을 검사한 후 저장소로 변환합니다.
+- Kafka producer 이벤트 중복 발행 방지를 위한 고유 `event_id`는 별도 개선 사항입니다.
+
+검증: `.venv/bin/python -m unittest discover -s tests` (DB 통합 시험에는 `pgserver`, Redis 시험에는 `fakeredis`가 필요합니다).

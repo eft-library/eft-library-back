@@ -327,6 +327,7 @@ create table if not exists user_info
 (
   email text primary key,
   google_sub text,
+  public_id uuid not null default gen_random_uuid(),
   name text,
   nickname text,
   is_admin boolean,
@@ -335,6 +336,7 @@ create table if not exists user_info
   last_update_nickname timestamptz default now(),
   create_time timestamptz default now()
 );
+create unique index if not exists idx_user_info_public_id on user_info(public_id);
 
 create unique index if not exists idx_user_info_google_sub on user_info(google_sub);
 

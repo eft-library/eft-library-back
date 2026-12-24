@@ -7,7 +7,6 @@ class InsertParentComment(BaseModel):
     nickname: str
     slug: str
     title: str
-    post_author_email: str
 
 
 class InsertChildComment(InsertParentComment):
@@ -17,7 +16,6 @@ class InsertChildComment(InsertParentComment):
     nickname: str
     slug: str
     title: str
-    post_author_email: str
 
 
 class UpdateComment(BaseModel):
@@ -37,11 +35,9 @@ class GetComments(BaseModel):
     post_id: str
     issue_comment_id: str
     page_num: int
-    user_email: str
 
 
 class ReqCommentReport(BaseModel):
     comment_id: str
-    reported_email: str
     reason_type: str
     reason: str

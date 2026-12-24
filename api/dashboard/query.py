@@ -1,4 +1,7 @@
 class DashboardQuery:
+    # Compare the stored column directly so that its index can be used. The service
+    # passes time zone aware values; only the displayed bucket is converted to KST.
+
     @staticmethod
     def get_psql_top_request():
         return """
@@ -7,8 +10,8 @@ class DashboardQuery:
               url,
               COUNT(*) AS request_count
             FROM user_footprint
-            WHERE (request_time AT TIME ZONE 'Asia/Seoul') >= :start_date
-              AND (request_time AT TIME ZONE 'Asia/Seoul') < :end_date
+            WHERE request_time >= :start_date
+              AND request_time < :end_date
               AND url NOT LIKE '%health%'
             GROUP BY request_type, url
             ORDER BY request_count DESC
@@ -20,8 +23,8 @@ class DashboardQuery:
         return """
             SELECT COUNT(*) AS current_requests
             FROM user_footprint
-            WHERE (request_time AT TIME ZONE 'Asia/Seoul') >= :start_date
-              AND (request_time AT TIME ZONE 'Asia/Seoul') < :end_date
+            WHERE request_time >= :start_date
+              AND request_time < :end_date
         """
 
     @staticmethod
@@ -36,8 +39,8 @@ class DashboardQuery:
         return """
             SELECT COUNT(*) AS active_user
             FROM user_info
-            WHERE (attendance_time AT TIME ZONE 'Asia/Seoul') >= :start_date
-              AND (attendance_time AT TIME ZONE 'Asia/Seoul') < :end_date
+            WHERE attendance_time >= :start_date
+              AND attendance_time < :end_date
         """
 
     @staticmethod
@@ -51,8 +54,8 @@ class DashboardQuery:
               ) AS time,
               COUNT(*) AS requests
             FROM user_footprint
-            WHERE (request_time AT TIME ZONE 'Asia/Seoul') >= :start_date
-              AND (request_time AT TIME ZONE 'Asia/Seoul') < :end_date
+            WHERE request_time >= :start_date
+              AND request_time < :end_date
             GROUP BY time
             ORDER BY time
         """
@@ -68,8 +71,8 @@ class DashboardQuery:
             ROUND(SUM(CASE WHEN status = 'OK' THEN 1 ELSE 0 END)::numeric / COUNT(*) * 100, 2) AS ok_percentage,
             ROUND(SUM(CASE WHEN status = 'FAIL' THEN 1 ELSE 0 END)::numeric / COUNT(*) * 100, 2) AS fail_percentage
         FROM health_check
-        WHERE (checked_time AT TIME ZONE 'Asia/Seoul') >= :start_date
-          AND (checked_time AT TIME ZONE 'Asia/Seoul') < :end_date
+        WHERE checked_time >= :start_date
+          AND checked_time < :end_date
         GROUP BY service_name
         ORDER BY service_name
         """
@@ -81,8 +84,8 @@ class DashboardQuery:
             service_name,
             ROUND(AVG(response_ms::DOUBLE PRECISION) * 1000) AS avg_response_ms
         FROM response_time
-        WHERE (checked_time AT TIME ZONE 'Asia/Seoul') >= :start_date
-          AND (checked_time AT TIME ZONE 'Asia/Seoul') < :end_date
+        WHERE checked_time >= :start_date
+          AND checked_time < :end_date
           AND response_ms IS NOT NULL
         GROUP BY service_name
         """

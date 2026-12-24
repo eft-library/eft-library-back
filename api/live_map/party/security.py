@@ -11,6 +11,7 @@ from redis import Redis
 from redis.exceptions import RedisError
 
 from util.auth import resolve_google_account_email
+from util.google_client import require_own_client
 from util.http_exceptions import HttpError
 
 
@@ -36,6 +37,7 @@ def authenticate_party_user(
         raise HttpError.AUTH_UNAVAILABLE.exception() from None
     if not isinstance(payload, dict):
         raise HttpError.AUTH_UNAVAILABLE.exception()
+    require_own_client(payload)
     email = payload.get("email")
     verified = payload.get("verified_email", payload.get("email_verified", True))
     if not isinstance(email, str) or not email.strip() or verified in (False, "false"):
