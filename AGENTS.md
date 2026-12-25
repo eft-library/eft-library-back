@@ -30,7 +30,6 @@ Do not treat `DB.sql` as the current database structure.
 
 * Do not add `V3` or `v3` to code identifiers, filenames, table names, or index names.
 * All new database access for `platform_db.sql` must use `Database` from `database.py`.
-* `DataBaseConnector` is the legacy database connection; keep it separate from `Database`.
 * Existing API URLs, including `/v3/...`, must remain unchanged unless explicitly requested.
 * Preserve existing environment variable names, Redis keys, cookies, and stored format identifiers.
 * Keep legacy behavior and implementations separate; do not overwrite them when names collide.
