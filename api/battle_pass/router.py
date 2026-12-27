@@ -8,6 +8,14 @@ from util.constants import HTTPCode
 router = APIRouter(tags=["Battle Pass"])
 
 
+@router.get("/v3/seasons")
+def get_battle_pass_seasons():
+    seasons = BattlePassService.get_seasons()
+    if seasons is None:
+        return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
+    return CustomResponse.response(seasons, HTTPCode.OK, Message.SUCCESS)
+
+
 @router.get("/v3/active")
 def get_active_battle_pass():
     result = BattlePassService.get_active_battle_pass()

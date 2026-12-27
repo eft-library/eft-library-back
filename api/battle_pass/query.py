@@ -1,21 +1,31 @@
 class BattlePassQuery:
+    _season_select = """
+        select id,
+               code,
+               title_en,
+               title_ko,
+               title_ja,
+               description_en,
+               description_ko,
+               description_ja,
+               page_count,
+               start_time,
+               end_time,
+               is_active,
+               sort_order,
+               update_time
+        from battle_pass_seasons
+    """
+
+    @staticmethod
+    def seasons_sql():
+        return BattlePassQuery._season_select + """
+            order by sort_order desc nulls last, start_time desc nulls last, id;
+        """
+
     @staticmethod
     def active_season_sql():
-        return """
-            select id,
-                   code,
-                   title_en,
-                   title_ko,
-                   title_ja,
-                   description_en,
-                   description_ko,
-                   description_ja,
-                   page_count,
-                   start_time,
-                   end_time,
-                   sort_order,
-                   update_time
-            from battle_pass_seasons
+        return BattlePassQuery._season_select + """
             where is_active is true
               and (start_time is null or start_time <= now())
               and (end_time is null or end_time >= now())
@@ -25,22 +35,7 @@ class BattlePassQuery:
 
     @staticmethod
     def season_by_code_sql():
-        return """
-            select id,
-                   code,
-                   title_en,
-                   title_ko,
-                   title_ja,
-                   description_en,
-                   description_ko,
-                   description_ja,
-                   page_count,
-                   start_time,
-                   end_time,
-                   is_active,
-                   sort_order,
-                   update_time
-            from battle_pass_seasons
+        return BattlePassQuery._season_select + """
             where code = :season_code
             limit 1;
         """

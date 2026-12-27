@@ -24,7 +24,7 @@ class BattlePassService:
             "page_count": season["page_count"],
             "start_time": season["start_time"],
             "end_time": season["end_time"],
-            "is_active": season.get("is_active", True),
+            "is_active": season["is_active"],
             "sort_order": season["sort_order"],
             "update_time": season["update_time"],
         }
@@ -137,6 +137,16 @@ class BattlePassService:
             ],
             "pages": pages,
         }
+
+    @staticmethod
+    def get_seasons():
+        try:
+            with Database.SessionLocal() as session:
+                seasons = session.execute(text(BattlePassQuery.seasons_sql())).mappings()
+                return [BattlePassService._serialize_season(season) for season in seasons]
+        except Exception:
+            logger.exception("get_battle_pass_seasons failed")
+            return None
 
     @staticmethod
     def get_active_battle_pass():
