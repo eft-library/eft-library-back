@@ -1,4 +1,5 @@
-from sqlalchemy import BOOLEAN, Column, Integer, JSON, NUMERIC, String, TEXT, TIMESTAMP
+from sqlalchemy import BOOLEAN, BigInteger, Column, Integer, JSON, NUMERIC, String, TEXT, TIMESTAMP
+from sqlalchemy.dialects.postgresql import JSONB
 
 from database import Database
 
@@ -20,6 +21,16 @@ class LiveMapFloor(Database.Base):
     max_y = Column(NUMERIC)
     sort_order = Column(Integer)
     update_time = Column(TIMESTAMP)
+
+
+class LiveMapDrawing(Database.Base):
+    __tablename__ = "live_map_drawings"
+
+    user_email = Column(TEXT, primary_key=True)
+    floor_id = Column(TEXT, primary_key=True)
+    strokes = Column(JSONB, nullable=False)
+    version = Column(BigInteger, nullable=False)
+    update_time = Column(TIMESTAMP(timezone=True), nullable=False)
 
 
 class LiveMapFloorZone(Database.Base):

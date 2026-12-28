@@ -1,8 +1,9 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from util.auth import BearerToken
 from api.constants import Message
+from api.live_map import drawings
 from api.live_map.service import LiveMapService
 from api.roadmap.roadmap_req_models import SaveRoadmap
 from api.roadmap.roadmap_service import RoadmapService
@@ -12,6 +13,27 @@ from util.constants import HTTPCode
 
 router = APIRouter(tags=["Live Map"])
 oauth2_scheme = BearerToken(tokenUrl="token", auto_error=False)
+drawings_auth = BearerToken(tokenUrl="token")
+
+
+def drawing_owner(response: Response, token: str = Depends(drawings_auth)) -> str:
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Authorization"
+    return UserUtil.verify_google_token(access_token=token)
+
+
+@router.get("/v3/drawings/{map_id}/{floor_id}")
+def get_drawing(map_id: str, floor_id: str, user_email: str = Depends(drawing_owner)):
+    drawing = drawings.get_drawing(user_email, map_id, floor_id)
+    return CustomResponse.response(drawing, HTTPCode.OK, Message.SUCCESS)
+
+
+@router.put("/v3/drawings/{map_id}/{floor_id}")
+def save_drawing(
+    map_id: str, floor_id: str, data: drawings.SaveDrawing, user_email: str = Depends(drawing_owner)
+):
+    saved = drawings.save_drawing(user_email, map_id, floor_id, data)
+    return CustomResponse.response(saved, HTTPCode.OK, Message.SUCCESS)
 
 
 @router.get("/v3/detail/{normalized_name}")
