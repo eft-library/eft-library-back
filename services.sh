@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Host-level wrapper. Existing per-service scripts are intentionally unchanged.
 set -Eeuo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: ./services.sh {start|stop|restart|status} [--dry-run]
+Usage: ./services.sh {start|stop|restart|status} [web-log|notification] [--dry-run]
 
 Manages PostgreSQL, Redis, Kafka, consumers, RustFS, FastAPI, AIOps,
 Next.js, Airflow and Nginx Proxy Manager on this host.
@@ -20,6 +19,11 @@ EOF
 
 action=${1:-help}
 dry_run=0
+target=all
+if [[ ${2:-} == web-log || ${2:-} == notification ]]; then
+  target=$2
+  shift
+fi
 [[ $# -le 2 ]] || { usage; exit 2; }
 if [[ $# == 2 ]]; then
   [[ $2 == --dry-run ]] || { usage; exit 2; }
@@ -88,32 +92,14 @@ container() {
   fi
 }
 consumers() {
-  local operation=$1 service pid deadline
-  local -a previous=()
-  if [[ $operation == stop && $dry_run == 0 ]]; then
-    for service in log notification; do
-      if [[ -f $kafka/$service.pid ]]; then
-        read -r pid < "$kafka/$service.pid"
-        [[ $pid =~ ^[0-9]+$ && $pid -gt 1 ]] || return 1
-        previous+=("$pid")
-      fi
-    done
+  local args=("$kafka/consumer.sh" "$1" "$target")
+  if (( dry_run )); then
+    args+=(--dry-run)
   fi
-  script "$kafka" consumer.sh "$operation"
-  (( dry_run )) && return 0
-  if [[ $operation == stop ]]; then
-    for pid in "${previous[@]}"; do
-      deadline=$((SECONDS + 180))
-      while kill -0 "$pid" 2>/dev/null; do
-        (( SECONDS < deadline )) || { echo "Consumer still running: $pid" >&2; return 1; }
-        sleep 1
-      done
-    done
-  else
-    for service in log notification; do
-      read -r pid < "$kafka/$service.pid"
-      kill -0 "$pid"
-    done
+  printf '+'; printf ' %q' "${args[@]}"; printf '\n'
+  # Keep the stack lock on fd 9 while the consumer script runs.
+  if [[ -f ${args[0]} || $dry_run == 0 ]]; then
+    bash "${args[@]}"
   fi
 }
 start_all() {
@@ -155,6 +141,12 @@ stop_all() {
   wait_port 13245 down
 }
 status_all() {
+  if (( dry_run )); then
+    script "$kafka" kafka.sh status
+    consumers status
+    script "$aiops" restart.sh status
+    return
+  fi
   local service port
   for service in postgresql-17 redis docker; do
     printf '%-20s ' "$service"
@@ -165,6 +157,7 @@ status_all() {
     if listening "$port"; then printf '%-8s LISTEN\n' "$port"; else printf '%-8s CLOSED\n' "$port"; fi
   done
   script "$kafka" kafka.sh status
+  consumers status
   script "$aiops" restart.sh status || true
 }
 
@@ -174,6 +167,10 @@ if [[ $action != status && $dry_run == 0 ]]; then
   flock -n 9 || { echo 'Another service operation is running.' >&2; exit 1; }
 fi
 trap 'echo "Failed at line $LINENO; remaining operations were not run." >&2' ERR
+if [[ $target != all ]]; then
+  consumers "$action"
+  exit
+fi
 case "$action" in
   start) start_all ;;
   stop) stop_all ;;
