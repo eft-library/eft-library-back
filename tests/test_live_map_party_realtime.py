@@ -107,15 +107,19 @@ class PartyRealtimeTest(PartyRealtimeFixture):
             "points": [{"lat": 0, "lng": 0}], "width": 4, "zoom": 1,
         }
         body = {"map_id": "map-a", "floor_id": "floor-a", "strokes": [stroke]}
-        with self.socket(room_id, "member") as member:
-            self.assertEqual(self.snapshot(member)["data"]["drawings"], [])
+        with self.socket(room_id, "owner") as owner:
+            self.assertEqual(self.snapshot(owner)["data"]["drawings"], [])
             response = self.request("POST", f"/{room_id}/drawings", json=body)
             self.assertEqual(response.status_code, 201)
-            snapshot = self.snapshot(member, lambda e: bool(e["data"]["drawings"]))
+            snapshot = self.snapshot(owner, lambda e: bool(e["data"]["drawings"]))
             self.assertEqual(snapshot["data"]["drawings"], response.json()["data"])
             self.assertNotIn("@example.test", json.dumps(snapshot))
-            self.assertEqual(self.request("DELETE", f"/{room_id}/drawings/{stroke['id']}").status_code, 200)
-            self.snapshot(member, lambda e: not e["data"]["drawings"])
+            self.assertEqual(self.request("DELETE", f"/{room_id}/drawings/{stroke['id']}", user="member").status_code, 200)
+            self.snapshot(owner, lambda e: not e["data"]["drawings"])
+            self.assertEqual(self.request("POST", f"/{room_id}/drawings", json=body).status_code, 201)
+            self.snapshot(owner, lambda e: bool(e["data"]["drawings"]))
+            self.assertEqual(self.request("DELETE", f"/{room_id}/drawings", user="member").status_code, 200)
+            self.snapshot(owner, lambda e: not e["data"]["drawings"])
         self.assertEqual(self.request("POST", f"/{room_id}/drawings", json=body).status_code, 201)
         self.assertEqual(self.request("DELETE", f"/{room_id}").status_code, 200)
         with self.engine.connect() as conn:

@@ -347,21 +347,18 @@ class PartyService:
 
     def delete_drawing(self, room_id: UUID, email: str, stroke_id: UUID):
         room = self._room(room_id)
-        me = self._member(room.id, email)
-        stroke = self.session.scalar(select(PartyDrawing).where(
+        self._member(room.id, email)
+        deleted_id = self.session.scalar(delete(PartyDrawing).where(
             PartyDrawing.room_id == room.id, PartyDrawing.id == stroke_id,
-        ))
-        if stroke is None:
+        ).returning(PartyDrawing.id))
+        if deleted_id is None:
             raise HttpError.DRAWING_NOT_FOUND.exception()
-        if stroke.created_by_member_id != me.id:
-            raise HttpError.DRAWING_OWNER_REQUIRED.exception()
-        self.session.delete(stroke)
         room.update_time = datetime.now(timezone.utc)
         return PartyDeleted(id=stroke_id)
 
     def clear_drawings(self, room_id: UUID, email: str):
         room = self._room(room_id)
-        self._owner(room.id, email)
+        self._member(room.id, email)
         self.session.execute(delete(PartyDrawing).where(PartyDrawing.room_id == room.id))
         room.update_time = datetime.now(timezone.utc)
         return PartyDeleted(id=room.id)

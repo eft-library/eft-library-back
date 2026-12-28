@@ -142,10 +142,15 @@ class PartyApiTest(PartyApiFixture):
         self.assertEqual(drawings[1]["layer_id"], "copy-1")
         self.assertEqual(drawings[0]["created_by_member_id"], drawings[1]["created_by_member_id"])
         self.assertNotEqual(drawings[0]["created_by_member_id"], room["me"]["id"])
-        self.assertEqual(self.request("DELETE", f"{path}/{stroke['id']}").status_code, 403)
-        self.assertEqual(self.request("DELETE", path, user="member").status_code, 403)
-        self.assertEqual(self.request("DELETE", f"{path}/{eraser['id']}", user="member").status_code, 200)
-        self.assertEqual(self.request("DELETE", path).status_code, 200)
+        stroke_path = f"{path}/{stroke['id']}"
+        self.assertEqual(self.request("POST", f"/{room_id}/leave", user="other").status_code, 200)
+        for user in ("outsider", "other"):
+            self.assertEqual(self.request("DELETE", stroke_path, user=user).status_code, 403)
+            self.assertEqual(self.request("DELETE", path, user=user).status_code, 403)
+        self.assertEqual(self.request("DELETE", stroke_path).status_code, 200)
+        remaining = self.request("GET", f"/{room_id}").json()["data"]["drawings"]
+        self.assertEqual([s["id"] for s in remaining], [eraser["id"]])
+        self.assertEqual(self.request("DELETE", path, user="member").status_code, 200)
         self.assertEqual(self.request("GET", f"/{room_id}").json()["data"]["drawings"], [])
 
     def test_marker_maps_create_update_and_snapshot(self):
