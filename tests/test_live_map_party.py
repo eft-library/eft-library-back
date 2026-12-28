@@ -18,7 +18,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 from api.live_map.models import LiveMapFloor
-from api.live_map.party.models import PartyMarker, PartyMember, PartyRoom
+from api.live_map.party.models import PartyDrawing, PartyMarker, PartyMember, PartyRoom
 from api.live_map.party.router import router
 from api.live_map.party.security import (
     PartyPassword, PartyRateLimiter, authenticate_party_user,
@@ -37,7 +37,7 @@ class PartyApiFixture(unittest.TestCase):
             connect_args={"check_same_thread": False},
         )
         tables = [model.__table__ for model in (
-            Map, LiveMapFloor, User, PartyRoom, PartyMember, PartyMarker,
+            Map, LiveMapFloor, User, PartyRoom, PartyMember, PartyMarker, PartyDrawing,
         )]
         Database.Base.metadata.create_all(self.engine, tables=tables)
         # Match the partial indexes that require deliberate flush ordering on transfer.
@@ -121,6 +121,33 @@ class PartyApiFixture(unittest.TestCase):
 
 
 class PartyApiTest(PartyApiFixture):
+    def test_drawing_permissions_and_retries(self):
+        room = self.create()
+        room_id = room["room"]["id"]
+        path = f"/{room_id}/drawings"
+        self.join(room_id)
+        stroke = {
+            "id": str(uuid4()), "color": "#ef4444", "erase": False, "layer_id": "copy-1",
+            "points": [{"lat": 1.25, "lng": -6}], "width": 4, "zoom": 0.5,
+        }
+        eraser = {**stroke, "id": str(uuid4()), "color": "#000", "erase": True, "width": 22}
+        body = {"map_id": "map-b", "floor_id": "floor-b", "strokes": [stroke, eraser]}
+        self.assertEqual(self.request("POST", path, user="outsider", json=body).status_code, 403)
+        self.assertEqual(self.request("POST", path, json={**body, "floor_id": "floor-a"}).status_code, 422)
+        for _ in range(2):
+            self.assertEqual(self.request("POST", path, user="member", json=body).status_code, 201)
+        self.assertEqual(self.request("POST", path, json=body).status_code, 409)
+        drawings = self.join(room_id, user="other").json()["data"]["drawings"]
+        self.assertEqual([s["id"] for s in drawings], [stroke["id"], eraser["id"]])
+        self.assertEqual(drawings[1]["layer_id"], "copy-1")
+        self.assertEqual(drawings[0]["created_by_member_id"], drawings[1]["created_by_member_id"])
+        self.assertNotEqual(drawings[0]["created_by_member_id"], room["me"]["id"])
+        self.assertEqual(self.request("DELETE", f"{path}/{stroke['id']}").status_code, 403)
+        self.assertEqual(self.request("DELETE", path, user="member").status_code, 403)
+        self.assertEqual(self.request("DELETE", f"{path}/{eraser['id']}", user="member").status_code, 200)
+        self.assertEqual(self.request("DELETE", path).status_code, 200)
+        self.assertEqual(self.request("GET", f"/{room_id}").json()["data"]["drawings"], [])
+
     def test_marker_maps_create_update_and_snapshot(self):
         room_id = self.create()["room"]["id"]
         self.join(room_id)
@@ -333,7 +360,11 @@ class PartyApiTest(PartyApiFixture):
 
     def test_openapi_and_missing_entities(self):
         schema = self.app.openapi()
-        self.assertEqual(sum(hasattr(route, "methods") for route in router.routes), 15)
+        self.assertEqual(sum(hasattr(route, "methods") for route in router.routes), 18)
+        drawings = self.base + "/{room_id}/drawings"
+        self.assertIn("post", schema["paths"][drawings])
+        self.assertIn("delete", schema["paths"][drawings])
+        self.assertIn("delete", schema["paths"][drawings + "/{stroke_id}"])
         self.assertIn("requestBody", schema["paths"][self.base]["post"])
         self.assertEqual(self.request("GET", f"/{uuid4()}").status_code, 404)
 

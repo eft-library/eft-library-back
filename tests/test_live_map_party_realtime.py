@@ -99,6 +99,28 @@ class PartyRealtimeFixture(PartyApiFixture):
 
 
 class PartyRealtimeTest(PartyRealtimeFixture):
+    def test_shared_drawing_snapshot_and_room_cleanup(self):
+        room_id = self.create()["room"]["id"]
+        self.join(room_id)
+        stroke = {
+            "id": str(uuid4()), "color": "#3b82f6", "erase": False,
+            "points": [{"lat": 0, "lng": 0}], "width": 4, "zoom": 1,
+        }
+        body = {"map_id": "map-a", "floor_id": "floor-a", "strokes": [stroke]}
+        with self.socket(room_id, "member") as member:
+            self.assertEqual(self.snapshot(member)["data"]["drawings"], [])
+            response = self.request("POST", f"/{room_id}/drawings", json=body)
+            self.assertEqual(response.status_code, 201)
+            snapshot = self.snapshot(member, lambda e: bool(e["data"]["drawings"]))
+            self.assertEqual(snapshot["data"]["drawings"], response.json()["data"])
+            self.assertNotIn("@example.test", json.dumps(snapshot))
+            self.assertEqual(self.request("DELETE", f"/{room_id}/drawings/{stroke['id']}").status_code, 200)
+            self.snapshot(member, lambda e: not e["data"]["drawings"])
+        self.assertEqual(self.request("POST", f"/{room_id}/drawings", json=body).status_code, 201)
+        self.assertEqual(self.request("DELETE", f"/{room_id}").status_code, 200)
+        with self.engine.connect() as conn:
+            self.assertEqual(conn.exec_driver_sql("select count(*) from live_map_party_drawings").scalar_one(), 0)
+
     def test_other_map_marker_create_delete_snapshot(self):
         room_id = self.create()["room"]["id"]
         self.join(room_id)

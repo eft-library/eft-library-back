@@ -15,6 +15,7 @@ from .lifecycle import party_lifespan
 from .realtime_store import get_party_realtime_store
 from .schemas import (
     PartyCreate, PartyDeleted, PartyJoin, PartyLeaveResponse,
+    PartyDrawingCreate, PartyDrawingResponse,
     PartyMarkerCreate, PartyMarkerResponse, PartyMarkerUpdate,
     PartyMemberPatch, PartyMemberResponse, PartyOwnerTransfer,
     PartyResponse, PartyRoomList, PartyRoomPatch, PartySnapshot,
@@ -162,6 +163,21 @@ def unkick_party_member(room_id: UUID, member_id: UUID, email: Email, service: S
 @router.post("/rooms/{room_id}/owner", response_model=PartyResponse[PartySnapshot])
 def transfer_party_owner(room_id: UUID, data: PartyOwnerTransfer, email: Email, service: Service):
     return PartyResponse(data=service.transfer_owner(room_id, email, data.member_id))
+
+
+@router.post("/rooms/{room_id}/drawings", status_code=201, response_model=PartyResponse[list[PartyDrawingResponse]])
+def add_party_drawings(room_id: UUID, data: PartyDrawingCreate, email: Email, service: Service):
+    return PartyResponse(status=201, data=service.add_drawings(room_id, email, data))
+
+
+@router.delete("/rooms/{room_id}/drawings/{stroke_id}", response_model=PartyResponse[PartyDeleted])
+def delete_party_drawing(room_id: UUID, stroke_id: UUID, email: Email, service: Service):
+    return PartyResponse(data=service.delete_drawing(room_id, email, stroke_id))
+
+
+@router.delete("/rooms/{room_id}/drawings", response_model=PartyResponse[PartyDeleted])
+def clear_party_drawings(room_id: UUID, email: Email, service: Service):
+    return PartyResponse(data=service.clear_drawings(room_id, email))
 
 
 @router.get("/rooms/{room_id}/markers", response_model=PartyResponse[list[PartyMarkerResponse]])

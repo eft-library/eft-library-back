@@ -14,6 +14,7 @@ from util.http_exceptions import HttpError
 
 logger = logging.getLogger(__name__)
 MAX_POINTS = 20_000
+MAX_STROKES = 1_000
 
 
 class DrawingPoint(BaseModel):
@@ -29,12 +30,16 @@ class DrawingStroke(BaseModel):
     points: list[DrawingPoint] = Field(min_length=1, max_length=MAX_POINTS)
     width: float = Field(gt=0, le=48)
     zoom: float = Field(ge=-2, le=4)
+    # Preserve the eraser scope when a multi-author drawing is copied.
+    layer_id: str | None = Field(
+        default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$", exclude_if=lambda value: value is None
+    )
 
 
 class SaveDrawing(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     version: int = Field(ge=0, le=2**53 - 1)
-    strokes: list[DrawingStroke] = Field(max_length=1000)
+    strokes: list[DrawingStroke] = Field(max_length=MAX_STROKES)
 
     @model_validator(mode="after")
     def limit_points(self):

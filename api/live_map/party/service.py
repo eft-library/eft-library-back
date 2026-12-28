@@ -1,15 +1,17 @@
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from api.live_map.drawings import MAX_POINTS, MAX_STROKES
 from api.live_map.models import LiveMapFloor
 from api.map.models import Map
 from api.user.user_res_models import User
-from .models import PartyMarker, PartyMember, PartyRoom
+from .models import PartyDrawing, PartyMarker, PartyMember, PartyRoom
 from .schemas import (
     PartyCreate, PartyDeleted, PartyJoin, PartyLeaveResponse,
+    PartyDrawingCreate, PartyDrawingResponse,
     PartyMarkerCreate, PartyMarkerResponse, PartyMarkerUpdate,
     PartyMemberPatch, PartyMemberResponse, PartyRoomList,
     PartyRoomPatch, PartyRoomResponse, PartySnapshot,
@@ -95,11 +97,15 @@ class PartyService:
         markers = list(self.session.scalars(select(PartyMarker).where(
             PartyMarker.room_id == room.id,
         ).order_by(PartyMarker.create_time, PartyMarker.id)))
+        drawings = self.session.scalars(select(PartyDrawing).where(
+            PartyDrawing.room_id == room.id,
+        ).order_by(PartyDrawing.draw_order))
         return PartySnapshot(
             room=self._room_response(room, sum(m.status == "joined" for m in members)),
             me=PartyMemberResponse.model_validate(me),
             members=[PartyMemberResponse.model_validate(m) for m in members],
             markers=[PartyMarkerResponse.model_validate(m) for m in markers],
+            drawings=[PartyDrawingResponse.model_validate(stroke) for stroke in drawings],
         )
 
     def list_rooms(self, search: str | None, map_id: str | None, limit: int, offset: int):
@@ -208,7 +214,7 @@ class PartyService:
         self.session.flush()  # Release the partial unique owner/color indexes first.
         joined = self._joined(room.id)
         if not joined:
-            room.closed_at = room.empty_since = now
+            self._close_room(room, now)
         elif was_owner:
             joined[0].role, joined[0].update_time = "owner", now
         room.update_time = now
@@ -222,8 +228,12 @@ class PartyService:
         for member in self._joined(room.id):
             member.role, member.status = "member", "left"
             member.left_at = member.update_time = now
-        room.closed_at = room.empty_since = room.update_time = now
+        self._close_room(room, now)
         return PartyDeleted(id=room.id)
+
+    def _close_room(self, room: PartyRoom, now: datetime):
+        room.closed_at = room.empty_since = room.update_time = now
+        self.session.execute(delete(PartyDrawing).where(PartyDrawing.room_id == room.id))
 
     def kick_member(self, room_id: UUID, email: str, member_id: UUID):
         room = self._room(room_id)
@@ -297,6 +307,64 @@ class PartyService:
         ):
             raise HttpError.FLOOR_NOT_IN_MAP.exception()
         return map_data, floor
+
+    def add_drawings(self, room_id: UUID, email: str, data: PartyDrawingCreate):
+        room = self._room(room_id)
+        me = self._member(room.id, email)
+        self._validate_map_floor(data.map_id, data.floor_id)
+        self._limit(email, f"draw:{room_id}", 120)
+
+        # The room lock serializes batches, including a retry after a lost response.
+        existing = {
+            row.id: PartyDrawingResponse.model_validate(row)
+            for row in self.session.scalars(select(PartyDrawing).where(
+                PartyDrawing.room_id == room.id,
+                PartyDrawing.id.in_([stroke.id for stroke in data.strokes]),
+            ))
+        }
+        drawings = [
+            PartyDrawingResponse(
+                **stroke.model_dump(), room_id=room.id, created_by_member_id=me.id,
+                map_id=data.map_id, floor_id=data.floor_id,
+            )
+            for stroke in data.strokes
+        ]
+        if existing:
+            if any(existing.get(stroke.id) != stroke for stroke in drawings):
+                raise HttpError.DRAWING_ID_CONFLICT.exception()
+            return drawings
+
+        count, points = self.session.execute(select(
+            func.count(), func.coalesce(func.sum(func.json_array_length(PartyDrawing.points)), 0),
+        ).where(PartyDrawing.room_id == room.id)).one()
+        if (count + len(drawings) > MAX_STROKES
+                or points + sum(len(stroke.points) for stroke in drawings) > MAX_POINTS):
+            raise HttpError.ROOM_DRAWING_LIMIT.exception()
+        self.session.add_all(PartyDrawing(**stroke.model_dump()) for stroke in drawings)
+        room.update_time = datetime.now(timezone.utc)
+        self.session.flush()
+        return drawings
+
+    def delete_drawing(self, room_id: UUID, email: str, stroke_id: UUID):
+        room = self._room(room_id)
+        me = self._member(room.id, email)
+        stroke = self.session.scalar(select(PartyDrawing).where(
+            PartyDrawing.room_id == room.id, PartyDrawing.id == stroke_id,
+        ))
+        if stroke is None:
+            raise HttpError.DRAWING_NOT_FOUND.exception()
+        if stroke.created_by_member_id != me.id:
+            raise HttpError.DRAWING_OWNER_REQUIRED.exception()
+        self.session.delete(stroke)
+        room.update_time = datetime.now(timezone.utc)
+        return PartyDeleted(id=stroke_id)
+
+    def clear_drawings(self, room_id: UUID, email: str):
+        room = self._room(room_id)
+        self._owner(room.id, email)
+        self.session.execute(delete(PartyDrawing).where(PartyDrawing.room_id == room.id))
+        room.update_time = datetime.now(timezone.utc)
+        return PartyDeleted(id=room.id)
 
     def list_markers(self, room_id: UUID, email: str):
         room = self._room(room_id)

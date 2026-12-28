@@ -168,7 +168,7 @@ class PartyRealtimeService:
                     service.leave_room(room.id, member.user_email)
                     changed = True
             if not members:
-                room.closed_at = room.update_time = datetime.fromtimestamp(now, timezone.utc)
+                service._close_room(room, datetime.fromtimestamp(now, timezone.utc))
                 changed = True
         if changed:
             self.store.changed(room_id)

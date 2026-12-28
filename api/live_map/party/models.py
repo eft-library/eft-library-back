@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import Boolean, DateTime, Integer, Numeric, SmallInteger, String, Text, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, Numeric, SmallInteger, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database import Database
@@ -38,6 +38,23 @@ class PartyMember(Database.Base):
     left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     create_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     update_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PartyDrawing(Database.Base):
+    __tablename__ = "live_map_party_drawings"
+
+    draw_order: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[UUID] = mapped_column(Uuid)
+    room_id: Mapped[UUID] = mapped_column(Uuid)
+    created_by_member_id: Mapped[UUID] = mapped_column(Uuid)
+    map_id: Mapped[str] = mapped_column(Text)
+    floor_id: Mapped[str] = mapped_column(Text)
+    layer_id: Mapped[str | None] = mapped_column(String(64))
+    color: Mapped[str] = mapped_column(String(7))
+    erase: Mapped[bool] = mapped_column(Boolean)
+    points: Mapped[list[dict]] = mapped_column(JSON)
+    width: Mapped[float] = mapped_column(Float)
+    zoom: Mapped[float] = mapped_column(Float)
 
 
 class PartyMarker(Database.Base):

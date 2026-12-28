@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator, model_validator
 
+from api.live_map.drawings import MAX_POINTS, MAX_STROKES, DrawingStroke
+
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 Nickname = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
@@ -132,12 +134,40 @@ class PartyMarkerResponse(BaseModel):
     update_time: datetime
 
 
+class PartyStroke(DrawingStroke):
+    id: UUID = Field(strict=False)
+
+
+class PartyDrawingCreate(PartyRequest):
+    map_id: Id
+    floor_id: Id
+    strokes: list[PartyStroke] = Field(min_length=1, max_length=MAX_STROKES)
+
+    @model_validator(mode="after")
+    def validate_strokes(self):
+        if len({stroke.id for stroke in self.strokes}) != len(self.strokes):
+            raise ValueError("Duplicate stroke IDs")
+        if sum(len(stroke.points) for stroke in self.strokes) > MAX_POINTS:
+            raise ValueError("Too many drawing points")
+        return self
+
+
+class PartyDrawingResponse(PartyStroke):
+    model_config = ConfigDict(from_attributes=True)
+
+    room_id: UUID
+    map_id: str
+    floor_id: str
+    created_by_member_id: UUID
+
+
 class PartySnapshot(BaseModel):
     room: PartyRoomResponse
     me: PartyMemberResponse
     # Includes former members so persistent marker authors can still be displayed.
     members: list[PartyMemberResponse]
     markers: list[PartyMarkerResponse]
+    drawings: list[PartyDrawingResponse]
 
 
 class PartyLeaveResponse(BaseModel):

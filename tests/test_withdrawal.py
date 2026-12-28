@@ -22,7 +22,7 @@ TABLES = (
     "user_notifications", "user_follows", "user_block", "user_report", "comment_report", "post_report",
     "community_posts", "community_posts_reactions", "community_posts_bookmark", "community_comments",
     "community_comments_reactions", "maps", "live_map_floors", "live_map_party_rooms", "live_map_party_members",
-    "live_map_party_markers", "live_map_chat_users",
+    "live_map_party_markers", "live_map_party_drawings", "live_map_chat_users",
 )
 EMAIL = "leaver@example.test"
 

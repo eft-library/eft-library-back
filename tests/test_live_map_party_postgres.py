@@ -135,6 +135,7 @@ class PartyPostgresTest(realtime_tests.PartyRealtimeFixture):
 
     # Exercise identical client contracts against real servers rather than duplicate test bodies.
     test_real_redis_socket_delivery = realtime_tests.PartyRealtimeTest.test_two_clients_receive_ping_and_persisted_marker_changes
+    test_real_redis_drawings = realtime_tests.PartyRealtimeTest.test_shared_drawing_snapshot_and_room_cleanup
     test_real_redis_kick_and_close = realtime_tests.PartyRealtimeTest.test_kick_and_room_close_disconnect_sockets
     test_real_postgres_cleanup_transfer = realtime_tests.PartyRealtimeTest.test_multiple_tabs_count_once_and_cleanup_transfers_owner
 
