@@ -3,9 +3,6 @@ from api.map.models import Map
 from api.map_of_tarkov.models import MapPoint
 from api.map_of_tarkov.query import MapOfTarkovQuery
 from database import Database
-import logging
-
-logger = logging.getLogger("api.mot")
 
 
 class MapOfTarkovService:
@@ -77,117 +74,109 @@ class MapOfTarkovService:
 
     @staticmethod
     def get_map_of_tarkov(normalized_name: str):
-        try:
-            with Database.SessionLocal() as s:
-                boss_info_query = text(MapOfTarkovQuery.boss_info_by_map_sql())
-                boss_followers_query = text(
-                    MapOfTarkovQuery.boss_followers_by_parent_ids_sql()
-                )
+        with Database.SessionLocal() as s:
+            boss_info_query = text(MapOfTarkovQuery.boss_info_by_map_sql())
+            boss_followers_query = text(
+                MapOfTarkovQuery.boss_followers_by_parent_ids_sql()
+            )
 
-                map_data = (
+            map_data = (
+                s.query(Map)
+                .filter(
+                    Map.normalized_name == normalized_name,
+                    Map.is_use.is_(True),
+                )
+                .first()
+            )
+            if map_data is None:
+                return None
+
+            map_selector = (
+                s.query(Map)
+                .filter(
+                    Map.map_depth == 1,
+                    Map.is_use.is_(True),
+                )
+                .order_by(Map.sort_order)
+                .all()
+            )
+
+            related_parent_id = None
+            if map_data.map_depth == 1:
+                related_parent_id = map_data.id
+            elif map_data.map_depth == 2:
+                related_parent_id = map_data.parent_map_id
+
+            child_maps = []
+            if related_parent_id is not None:
+                child_maps = (
                     s.query(Map)
                     .filter(
-                        Map.normalized_name == normalized_name,
-                        Map.is_use.is_(True),
-                    )
-                    .first()
-                )
-                if map_data is None:
-                    return None
-
-                map_selector = (
-                    s.query(Map)
-                    .filter(
-                        Map.map_depth == 1,
+                        Map.parent_map_id == related_parent_id,
                         Map.is_use.is_(True),
                     )
                     .order_by(Map.sort_order)
                     .all()
                 )
 
-                related_parent_id = None
-                if map_data.map_depth == 1:
-                    related_parent_id = map_data.id
-                elif map_data.map_depth == 2:
-                    related_parent_id = map_data.parent_map_id
+            map_points = (
+                s.query(MapPoint)
+                .filter(MapPoint.map_id == map_data.id)
+                .order_by(MapPoint.sort_order)
+                .all()
+            )
 
-                child_maps = []
-                if related_parent_id is not None:
-                    child_maps = (
-                        s.query(Map)
-                        .filter(
-                            Map.parent_map_id == related_parent_id,
-                            Map.is_use.is_(True),
-                        )
-                        .order_by(Map.sort_order)
-                        .all()
-                    )
+            boss_rows = (
+                s.execute(boss_info_query, {"map_id": map_data.id}).mappings().all()
+            )
+            boss_ids = [row["id"] for row in boss_rows]
 
-                map_points = (
-                    s.query(MapPoint)
-                    .filter(MapPoint.map_id == map_data.id)
-                    .order_by(MapPoint.sort_order)
+            followers_by_parent = {}
+            if boss_ids:
+                follower_rows = (
+                    s.execute(boss_followers_query, {"boss_ids": boss_ids})
+                    .mappings()
                     .all()
                 )
+                for row in follower_rows:
+                    parent_boss_id = row["parent_boss_id"]
+                    followers_by_parent.setdefault(parent_boss_id, []).append(
+                        {
+                            "id": row["id"],
+                            "name_en": row["name_en"],
+                            "name_ko": row["name_ko"],
+                            "name_ja": row["name_ja"],
+                            "normalized_name": row["normalized_name"],
+                        }
+                    )
 
-                boss_rows = (
-                    s.execute(boss_info_query, {"map_id": map_data.id}).mappings().all()
+            extraction_info = []
+            transit_info = []
+            for point in map_points:
+                serialized_point = MapOfTarkovService._serialize_map_point(
+                    point
                 )
-                boss_ids = [row["id"] for row in boss_rows]
+                if point.point_type == "extraction":
+                    extraction_info.append(serialized_point)
+                elif point.point_type == "transit":
+                    transit_info.append(serialized_point)
 
-                followers_by_parent = {}
-                if boss_ids:
-                    follower_rows = (
-                        s.execute(boss_followers_query, {"boss_ids": boss_ids})
-                        .mappings()
-                        .all()
+            return {
+                "map_info": MapOfTarkovService._serialize_map_detail(map_data),
+                "map_selector": [
+                    MapOfTarkovService._serialize_map_selector(row)
+                    for row in map_selector
+                ],
+                "child_maps": [
+                    MapOfTarkovService._serialize_map_selector(row)
+                    for row in child_maps
+                ],
+                "extraction_info": extraction_info,
+                "transit_info": transit_info,
+                "boss_info": [
+                    MapOfTarkovService._serialize_boss_info(
+                        dict(row), followers_by_parent.get(row["id"], [])
                     )
-                    for row in follower_rows:
-                        parent_boss_id = row["parent_boss_id"]
-                        followers_by_parent.setdefault(parent_boss_id, []).append(
-                            {
-                                "id": row["id"],
-                                "name_en": row["name_en"],
-                                "name_ko": row["name_ko"],
-                                "name_ja": row["name_ja"],
-                                "normalized_name": row["normalized_name"],
-                            }
-                        )
-
-                extraction_info = []
-                transit_info = []
-                for point in map_points:
-                    serialized_point = MapOfTarkovService._serialize_map_point(
-                        point
-                    )
-                    if point.point_type == "extraction":
-                        extraction_info.append(serialized_point)
-                    elif point.point_type == "transit":
-                        transit_info.append(serialized_point)
-
-                return {
-                    "map_info": MapOfTarkovService._serialize_map_detail(map_data),
-                    "map_selector": [
-                        MapOfTarkovService._serialize_map_selector(row)
-                        for row in map_selector
-                    ],
-                    "child_maps": [
-                        MapOfTarkovService._serialize_map_selector(row)
-                        for row in child_maps
-                    ],
-                    "extraction_info": extraction_info,
-                    "transit_info": transit_info,
-                    "boss_info": [
-                        MapOfTarkovService._serialize_boss_info(
-                            dict(row), followers_by_parent.get(row["id"], [])
-                        )
-                        for row in boss_rows
-                    ],
-                }
-
-        except Exception as e:
-            logger.error(
-                f"get_map_of_tarkov_v3: {normalized_name}, error: {e}",
-                exc_info=True,
-            )
-            return None
+                    for row in boss_rows
+                ],
+            }
