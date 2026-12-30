@@ -143,6 +143,17 @@ class QuestQuery:
         """
 
     @staticmethod
+    def event_quest_list_sql():
+        return """
+            select q.id, q.normalized_name
+            from task_manual_event_quests e
+                     join task_definitions_effective q on q.id = e.task_id
+            where e.is_use is true
+              and q.is_use is true
+            order by e.sort_order, q.sort_order, q.name_en;
+        """
+
+    @staticmethod
     def quest_list_by_trader_id_sql():
         return """
             select q.id,

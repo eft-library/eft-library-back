@@ -5,6 +5,16 @@ import logging
 
 logger = logging.getLogger("api.quest")
 
+# 진짜 상인이 아니라 이벤트 퀘스트만 모아 보여 주는 칸. 진행 중인 이벤트 퀘스트가 있을 때만 목록 끝에 붙는다.
+EVENT_TRADER = {
+    "id": "event",
+    "name_en": "Event",
+    "name_ko": "이벤트",
+    "name_ja": "イベント",
+    "normalized_name": "event",
+    "image": "https://image.eftlibrary.com/eftlibrary/tkl_main/event.webp",
+}
+
 
 class QuestService:
     @staticmethod
@@ -426,13 +436,22 @@ class QuestService:
     def get_quest_with_trader(trader_normalized_name: str):
         try:
             with Database.SessionLocal() as s:
-                quest_list = [
+                event_quest_list = [
                     dict(row)
                     for row in s.execute(
-                        text(QuestQuery.quest_list_by_trader_sql()),
-                        {"trader_normalized_name": trader_normalized_name},
+                        text(QuestQuery.event_quest_list_sql())
                     ).mappings()
                 ]
+                if trader_normalized_name == EVENT_TRADER["normalized_name"]:
+                    quest_list = event_quest_list
+                else:
+                    quest_list = [
+                        dict(row)
+                        for row in s.execute(
+                            text(QuestQuery.quest_list_by_trader_sql()),
+                            {"trader_normalized_name": trader_normalized_name},
+                        ).mappings()
+                    ]
                 live_map_points = (
                     QuestService._get_objective_live_map_points(
                         s, [quest["id"] for quest in quest_list]
@@ -472,6 +491,8 @@ class QuestService:
                         text(QuestQuery.trader_list_sql())
                     ).mappings()
                 ]
+                if event_quest_list:
+                    trader_list.append(dict(EVENT_TRADER))
 
                 return {
                     "quest_list": quest_detail_list,
