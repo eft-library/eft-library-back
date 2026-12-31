@@ -106,8 +106,8 @@ class HideoutQuery:
                    hideout_level,
                    construction_time
             from hideout_levels
-            where master_id = :master_id
-            order by hideout_level;
+            where master_id = any(:master_ids)
+            order by master_id, hideout_level, id;
         """
 
     @staticmethod
@@ -124,7 +124,7 @@ class HideoutQuery:
             from hideout_trader_require htr
                      left join traders t on htr.trader_id = t.id
             where htr.hideout_level_id = any(:level_ids)
-            order by htr.hideout_level_id, htr.trader_level, t.sort_order nulls last;
+            order by htr.hideout_level_id, htr.trader_level, t.sort_order nulls last, htr.id;
         """
 
     @staticmethod
@@ -161,7 +161,7 @@ class HideoutQuery:
             from hideout_station_require hsr
                      left join hideout_master hm on hsr.require_master_id = hm.id
             where hsr.hideout_level_id = any(:level_ids)
-            order by hsr.hideout_level_id, hsr.station_level, hm.name_en nulls last;
+            order by hsr.hideout_level_id, hsr.station_level, hm.name_en nulls last, hsr.id;
         """
 
     @staticmethod

@@ -1,6 +1,6 @@
 from typing import Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from api.constants import Message
 from api.hideout.hideout_req_models import (
@@ -35,6 +35,16 @@ def get_station(token: Optional[str] = Depends(oauth2_scheme)):
     if result is None:
         return CustomResponse.response(None, HTTPCode.OK, Message.FAIL)
     return CustomResponse.response(result, HTTPCode.OK, Message.SUCCESS)
+
+
+@router.get("/v3/catalog")
+def get_catalog(response: Response):
+    catalog = HideoutService.get_catalog()
+    if catalog is None:
+        response.status_code = HTTPCode.SERVICE_UNAVAILABLE.value
+        response.headers["Cache-Control"] = "no-store"
+        return CustomResponse.response(None, HTTPCode.SERVICE_UNAVAILABLE, Message.FAIL)
+    return CustomResponse.response(catalog, HTTPCode.OK, Message.SUCCESS)
 
 
 @router.get("/v3/detail/{normalized_name}")

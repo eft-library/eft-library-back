@@ -118,152 +118,75 @@ class HideoutService:
             return None
 
     @staticmethod
+    def _load_station_details(session, masters):
+        levels_by_master = {}
+        if masters:
+            rows = session.execute(
+                text(HideoutQuery.hideout_levels_sql()),
+                {"master_ids": [master["id"] for master in masters]},
+            ).mappings()
+            levels_by_master = HideoutService._group_rows_by_key(rows, "master_id")
+
+        levels = [level for group in levels_by_master.values() for level in group]
+        if levels:
+            HideoutService._load_level_details(session, levels)
+
+        return [
+            {"master": dict(master), "levels": levels_by_master.get(master["id"], [])}
+            for master in masters
+        ]
+
+    @staticmethod
+    def _load_level_details(session, levels):
+        level_ids = [level["id"] for level in levels]
+        for field, query in (
+            ("trader_require", HideoutQuery.hideout_trader_require_sql),
+            ("item_require", HideoutQuery.hideout_item_require_sql),
+            ("station_require", HideoutQuery.hideout_station_require_sql),
+            ("skill_require", HideoutQuery.hideout_skill_require_sql),
+            ("bonus", HideoutQuery.hideout_bonus_sql),
+            ("crafts", HideoutQuery.hideout_crafts_sql),
+        ):
+            rows = session.execute(text(query()), {"level_ids": level_ids}).mappings()
+            grouped = HideoutService._group_rows_by_key(rows, "hideout_level_id")
+            for level in levels:
+                level[field] = grouped.get(level["id"], [])
+
+        crafts = [craft for level in levels for craft in level["crafts"]]
+        if crafts:
+            rows = session.execute(
+                text(HideoutQuery.hideout_craft_require_items_sql()),
+                {"craft_ids": [craft["id"] for craft in crafts]},
+            ).mappings()
+            grouped = HideoutService._group_rows_by_key(rows, "craft_id")
+            for craft in crafts:
+                craft["require_items"] = grouped.get(craft["id"], [])
+
+    @staticmethod
+    def get_catalog():
+        try:
+            with Database.SessionLocal() as session:
+                masters = session.execute(
+                    text(HideoutQuery.hideout_master_list_sql())
+                ).mappings().all()
+                return HideoutService._load_station_details(session, masters)
+        except Exception:
+            logger.exception("Hideout catalog lookup failed")
+            return None
+
+    @staticmethod
     def get_station_by_normalized_name(normalized_name: str):
         try:
-            with Database.SessionLocal() as s:
-                master = (
-                    s.execute(
-                        text(HideoutQuery.hideout_master_sql()),
-                        {"normalized_name": normalized_name},
-                    )
-                    .mappings()
-                    .first()
-                )
+            with Database.SessionLocal() as session:
+                master = session.execute(
+                    text(HideoutQuery.hideout_master_sql()),
+                    {"normalized_name": normalized_name},
+                ).mappings().first()
                 if master is None:
                     return None
-
-                level_rows = (
-                    s.execute(
-                        text(HideoutQuery.hideout_levels_sql()),
-                        {"master_id": master["id"]},
-                    )
-                    .mappings()
-                    .all()
-                )
-                levels = [dict(row) for row in level_rows]
-                if not levels:
-                    return {"master": dict(master), "levels": []}
-
-                level_ids = [level["id"] for level in levels]
-
-                trader_require_rows = (
-                    s.execute(
-                        text(HideoutQuery.hideout_trader_require_sql()),
-                        {"level_ids": level_ids},
-                    )
-                    .mappings()
-                    .all()
-                )
-                item_require_rows = (
-                    s.execute(
-                        text(HideoutQuery.hideout_item_require_sql()),
-                        {"level_ids": level_ids},
-                    )
-                    .mappings()
-                    .all()
-                )
-                station_require_rows = (
-                    s.execute(
-                        text(HideoutQuery.hideout_station_require_sql()),
-                        {"level_ids": level_ids},
-                    )
-                    .mappings()
-                    .all()
-                )
-                bonus_rows = (
-                    s.execute(
-                        text(HideoutQuery.hideout_bonus_sql()),
-                        {"level_ids": level_ids},
-                    )
-                    .mappings()
-                    .all()
-                )
-                skill_require_rows = (
-                    s.execute(
-                        text(HideoutQuery.hideout_skill_require_sql()),
-                        {"level_ids": level_ids},
-                    )
-                    .mappings()
-                    .all()
-                )
-                craft_rows = (
-                    s.execute(
-                        text(HideoutQuery.hideout_crafts_sql()),
-                        {"level_ids": level_ids},
-                    )
-                    .mappings()
-                    .all()
-                )
-
-                crafts = [dict(row) for row in craft_rows]
-                craft_ids = [craft["id"] for craft in crafts]
-                craft_require_rows = []
-                if craft_ids:
-                    craft_require_rows = (
-                        s.execute(
-                            text(HideoutQuery.hideout_craft_require_items_sql()),
-                            {"craft_ids": craft_ids},
-                        )
-                        .mappings()
-                        .all()
-                    )
-
-                trader_require_by_level = HideoutService._group_rows_by_key(
-                    trader_require_rows, "hideout_level_id"
-                )
-                item_require_by_level = HideoutService._group_rows_by_key(
-                    item_require_rows, "hideout_level_id"
-                )
-                station_require_by_level = HideoutService._group_rows_by_key(
-                    station_require_rows, "hideout_level_id"
-                )
-                bonus_by_level = HideoutService._group_rows_by_key(
-                    bonus_rows, "hideout_level_id"
-                )
-                skill_require_by_level = HideoutService._group_rows_by_key(
-                    skill_require_rows, "hideout_level_id"
-                )
-                craft_require_by_craft = HideoutService._group_rows_by_key(
-                    craft_require_rows, "craft_id"
-                )
-
-                crafts_by_level = {}
-                for craft in crafts:
-                    craft["require_items"] = craft_require_by_craft.get(craft["id"], [])
-                    crafts_by_level.setdefault(craft["hideout_level_id"], []).append(
-                        craft
-                    )
-
-                level_details = []
-                for level in levels:
-                    level_details.append(
-                        {
-                            **level,
-                            "trader_require": trader_require_by_level.get(
-                                level["id"], []
-                            ),
-                            "item_require": item_require_by_level.get(level["id"], []),
-                            "station_require": station_require_by_level.get(
-                                level["id"], []
-                            ),
-                            "skill_require": skill_require_by_level.get(
-                                level["id"], []
-                            ),
-                            "bonus": bonus_by_level.get(level["id"], []),
-                            "crafts": crafts_by_level.get(level["id"], []),
-                        }
-                    )
-
-                return {
-                    "master": dict(master),
-                    "levels": level_details,
-                }
-
-        except Exception as e:
-            logger.error(
-                f"get_station_by_normalized_name_v3: {normalized_name}, error: {e}",
-                exc_info=True,
-            )
+                return HideoutService._load_station_details(session, [master])[0]
+        except Exception:
+            logger.exception("Hideout station lookup failed: %s", normalized_name)
             return None
 
     @staticmethod
