@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from redis.exceptions import RedisError
 from fastapi import HTTPException
-from sqlalchemy import delete, func, or_, select, text, tuple_, update
+from sqlalchemy import and_, delete, func, or_, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 
 from api.live_map.party.models import PartyMember, PartyRoom
@@ -59,7 +59,8 @@ class ChatService:
     def public_user(self, user_id):
         user = self.target(user_id)
         account = self.party._account(user.user_email)
-        return {'id': str(user.id), 'nickname': account.nickname or '플레이어'}
+        return {'id': str(user.id), 'nickname': account.nickname or '플레이어',
+                'is_admin': bool(account.is_admin)}
 
     def admin(self, user):
         if not self.party._account(user.user_email).is_admin:
@@ -407,6 +408,59 @@ class ChatService:
                 for row in self.session.scalars(select(ChatReport).order_by(
                     ChatReport.create_time.desc(), ChatReport.id.desc()).limit(limit).offset(offset))]
 
+    def room_posts(self):
+        # One query for every viewer; visible_room_posts applies each viewer's blocks.
+        counts = select(PartyMember.room_id, func.count().label('member_count')).where(
+            PartyMember.status == 'joined').group_by(PartyMember.room_id).subquery()
+        rows = self.session.execute(select(
+            PartyRoom, counts.c.member_count, ChatUser.id, User.nickname, User.is_admin,
+        ).join(counts, counts.c.room_id == PartyRoom.id).join(PartyMember, and_(
+            PartyMember.room_id == PartyRoom.id, PartyMember.status == 'joined', PartyMember.role == 'owner',
+        )).join(ChatUser, ChatUser.user_email == PartyMember.user_email).join(
+            User, User.email == PartyMember.user_email,
+        ).where(PartyRoom.closed_at.is_(None), PartyRoom.posted_at.is_not(None),
+                PartyRoom.password_hash.is_(None), ~select(ChatRestriction).where(
+            ChatRestriction.user_id == ChatUser.id,
+            or_(ChatRestriction.expires_at.is_(None), ChatRestriction.expires_at > utc_now()),
+        ).exists()).order_by(PartyRoom.posted_at.desc(), PartyRoom.id).limit(50))
+        return [{'room_id': str(room.id), 'name': room.name, 'description': room.description,
+                 'is_locked': room.is_locked,
+                 'member_count': count, 'max_members': room.max_members,
+                 'owner': {'id': str(owner_id), 'nickname': nickname or '플레이어', 'is_admin': bool(is_admin)},
+                 'posted_at': room.posted_at.isoformat(), 'first_posted_at': room.first_posted_at.isoformat()}
+                for room, count, owner_id, nickname, is_admin in rows]
+
+    def visible_room_posts(self, user, posts):
+        if user is None or not posts:
+            return posts
+        blocked = {str(target) for target in self.session.scalars(
+            select(ChatBlock.target_id).where(ChatBlock.user_id == user.id))}
+        return [post for post in posts if post['owner']['id'] not in blocked]
+
+    def post_room(self, user, room_id):
+        room = self.party._room(room_id)
+        self.party._owner(room.id, user.user_email)
+        if self.moderation_state(user)['restricted']:
+            raise HttpError.CHAT_RESTRICTED.exception()
+        if room.password_hash is not None:  # private rooms are joined by invitation
+            raise HttpError.PARTY_ROOM_PRIVATE.exception()
+        if room.is_locked:
+            raise HttpError.PARTY_ROOM_LOCKED.exception()
+        if len(self.party._joined(room.id)) >= room.max_members:
+            raise HttpError.PARTY_ROOM_FULL.exception()
+        now, interval = utc_now(), self.party.room_post_interval
+        if room.posted_at is not None and room.posted_at + interval > now:
+            retry = math.ceil((room.posted_at + interval - now).total_seconds())
+            raise HttpError.CHAT_RATE_LIMITED.exception(headers={'Retry-After': str(retry)})
+        # Also limited per user, so a new room does not reset the wait.
+        self.rate(user, 'room-post', 1, int(interval.total_seconds()))
+        room.posted_at = room.update_time = now
+        room.first_posted_at = room.first_posted_at or now
+        self.session.flush()
+        self.session.info['chat_party_room_v3'] = room.id  # members receive next_post_at
+        return {'room_posts': self.visible_room_posts(user, self.room_posts()),
+                'next_post_at': now + interval}
+
     def room_state(self, room):
         count = self.session.scalar(select(func.count()).select_from(PartyMember).where(
             PartyMember.room_id == room.id, PartyMember.status == 'joined'))
@@ -555,6 +609,8 @@ class ChatService:
             raise HttpError.PARTY_INVITATION_ALREADY_HANDLED.exception()
         if action == 'accept':
             self.invite_receiver_checks(self.target(invitation.inviter_id), user)
+            if self.party._owner_blocks(room.id, user.user_email):
+                raise HttpError.ROOM_JOIN_UNAVAILABLE.exception()
             member = self.invite_checks(room, user)
             if member is not None and member.joined_at > invitation.create_time:
                 raise HttpError.PARTY_INVITATION_ALREADY_HANDLED.exception()
@@ -612,7 +668,7 @@ class ChatService:
     def connection_history(self, user, online_only=False, limit=50, offset=0):
         self.admin(user)
         timestamp = utc_now()
-        query = select(ChatConnection, ChatUser.id, User.nickname).join(
+        query = select(ChatConnection, ChatUser.id, User.nickname, User.is_admin).join(
             ChatUser, ChatUser.id == ChatConnection.user_id,
         ).join(User, User.email == ChatUser.user_email)
         if online_only:
@@ -621,12 +677,13 @@ class ChatService:
         rows = self.session.execute(query.order_by(
             ChatConnection.connected_at.desc(), ChatConnection.id.desc(),
         ).limit(limit).offset(offset))
-        return [{'id': str(row.id), 'user': {'id': str(user_id), 'nickname': nickname or '플레이어'},
+        return [{'id': str(row.id), 'user': {'id': str(user_id), 'nickname': nickname or '플레이어',
+                                                  'is_admin': bool(is_admin)},
                  'connected_at': row.connected_at, 'last_seen_at': row.last_seen_at,
                  'expires_at': row.expires_at, 'disconnected_at': row.disconnected_at,
                  'disconnect_reason': row.disconnect_reason,
                  'online': row.disconnected_at is None and row.expires_at > timestamp}
-                for row, user_id, nickname in rows]
+                for row, user_id, nickname, is_admin in rows]
 
     def online_users(self):
         from .store import get_chat_store
@@ -637,11 +694,11 @@ class ChatService:
             raise HttpError.CHAT_PRESENCE_UNAVAILABLE.exception() from None
         if not ids:
             return []
-        rows = self.session.execute(select(ChatUser.id, User.nickname).join(
+        rows = self.session.execute(select(ChatUser.id, User.nickname, User.is_admin).join(
             User, User.email == ChatUser.user_email,
         ).where(ChatUser.id.in_(ids)))
-        users = [{'id': str(user_id), 'nickname': nickname or '플레이어'}
-                 for user_id, nickname in rows]
+        users = [{'id': str(user_id), 'nickname': nickname or '플레이어', 'is_admin': bool(is_admin)}
+                 for user_id, nickname, is_admin in rows]
         return sorted(users, key=lambda row: (row['nickname'], row['id']))
 
     def snapshot(self, user):
@@ -653,7 +710,8 @@ class ChatService:
                 'lobby_next_before': lobby['next_before'], 'party_next_before': party['next_before'],
                 'party_room_id': str(room_id) if room_id else None,
                 'party_invite_preferences': self.invite_preferences(user) if user is not None else None,
-                'online_users': self.online_users(), 'party_invitations': invitations, 'notifications': self.notifications(user),
+                'online_users': self.online_users(),
+                'room_posts': self.visible_room_posts(user, self.room_posts()), 'party_invitations': invitations, 'notifications': self.notifications(user),
                 'moderation': self.moderation_state(user), 'heartbeat_interval_seconds': 30}
 
     def cleanup(self, limit=500):

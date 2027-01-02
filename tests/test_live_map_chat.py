@@ -98,7 +98,7 @@ class ChatPostgresTest(postgres_tests.PartyPostgresTest):
         self.assertIsNone(second['next_before'])
         self.assertNotIn('email', str(first))
         self.assertNotIn('profile_image', str(first))
-        self.assertEqual(set(first['messages'][0]['user']), {'id', 'nickname'})
+        self.assertEqual(set(first['messages'][0]['user']), {'id', 'nickname', 'is_admin'})
         self.assertEqual(self.chat_request('GET', '/chat/messages?channel=lobby&before=bad').status_code, 422)
 
     def test_concurrent_idempotency_rate_limit_and_repetition(self):
@@ -663,7 +663,8 @@ class ChatPostgresTest(postgres_tests.PartyPostgresTest):
         users = response.json()['data']
         self.assertEqual(len(users), 1)
         self.assertEqual(users[0]['id'], user_id)
-        self.assertEqual(set(users[0]), {'id', 'nickname'})
+        self.assertEqual(set(users[0]), {'id', 'nickname', 'is_admin'})
+        self.assertTrue(users[0]['is_admin'])
         store.disconnect(user_id, 'tab-a')
         self.assertEqual(store.online_user_ids(), [user_id])
         store.disconnect(user_id, 'tab-b')
@@ -701,17 +702,112 @@ class ChatPostgresTest(postgres_tests.PartyPostgresTest):
             return [{'id': str(len(calls))}]
 
         with ThreadPoolExecutor(max_workers=8) as pool:
-            results = list(pool.map(lambda _: store.shared_online_users(load), range(100)))
+            results = list(pool.map(lambda _: store.online_users.get(load), range(100)))
         self.assertEqual((len(calls), results[0], results[-1]), (1, [{'id': '1'}], [{'id': '1'}]))
-        store._online_users_until = 0
-        with store._online_users_lock:
+        store.online_users.until = 0
+        with store.online_users.lock:
             # A refresh is running elsewhere: do not wait for it.
-            self.assertEqual(store.shared_online_users(load), [{'id': '1'}])
-        self.assertEqual(store.shared_online_users(load), [{'id': '2'}])
-        store._online_users_until = 0
+            self.assertEqual(store.online_users.get(load), [{'id': '1'}])
+        self.assertEqual(store.online_users.get(load), [{'id': '2'}])
+        store.online_users.until = 0
         with self.assertRaises(ZeroDivisionError):
-            store.shared_online_users(lambda: 1 / 0)
-        self.assertEqual(store.shared_online_users(load), [{'id': '3'}])
+            store.online_users.get(lambda: 1 / 0)
+        self.assertEqual(store.online_users.get(load), [{'id': '3'}])
+
+    def room_post(self, room_id, user='owner'):
+        return self.chat_request('POST', '/chat/room-posts', user=user, json={'room_id': room_id})
+
+    def posts(self, user='outsider'):
+        with self.sessions.begin() as session:
+            service = ChatService(session, self.chat_store)
+            return service.snapshot(service.identity(user + '@example.test') if user else None)['room_posts']
+
+    def test_room_post_cooldown_order_and_state(self):
+        first = self.create(password=None, description='초보 환영')['room']
+        self.assertIsNone(first['next_post_at'])
+        self.join(first['id'])
+        self.assertEqual(self.room_post(first['id'], user='member').status_code, 403)
+        response = self.room_post(first['id'])
+        self.assertEqual(response.status_code, 201, response.text)
+        post = response.json()['data']['room_posts'][0]
+        self.assertEqual((post['room_id'], post['description'], post['member_count']),
+                         (first['id'], '초보 환영', 2))
+        self.assertEqual(post['owner'], {'id': str(self.ids['owner']), 'nickname': 'owner', 'is_admin': True})
+        self.assertEqual(self.request('GET', f"/{first['id']}").json()['data']['room']['next_post_at'],
+                         response.json()['data']['next_post_at'])
+        self.assertNotIn('password', str(post))
+        limited = self.room_post(first['id'])
+        self.assertEqual(limited.status_code, 429)
+        self.assertTrue(290 <= limited.json()['data']['retry_after'] <= 300)
+        # A different room of the same user does not reset the wait.
+        self.assertEqual(self.room_post(self.create(password=None)['room']['id']).status_code, 429)
+        second = self.create(user='other', password=None)['room']['id']
+        self.assertEqual(self.room_post(second, user='other').status_code, 201)
+        self.assertEqual([p['room_id'] for p in self.posts(None)], [second, first['id']])
+        # Posting again keeps one post per room, moves it to the end and keeps the first time.
+        with self.sessions.begin() as session:
+            session.get(PartyRoom, UUID(first['id'])).posted_at = utc_now() - timedelta(minutes=6)
+        self.redis.delete('live-map:chat:v3:rate:room-post:' + str(self.ids['owner']))
+        self.assertEqual(self.room_post(first['id']).status_code, 201)
+        posts = self.posts(None)
+        self.assertEqual([p['room_id'] for p in posts], [first['id'], second])
+        self.assertLess(posts[0]['first_posted_at'], posts[0]['posted_at'])
+        self.assertEqual(self.request('DELETE', f"/{first['id']}").status_code, 200)
+        self.assertEqual([p['room_id'] for p in self.posts(None)], [second])
+
+    def test_private_room_is_not_posted(self):
+        room_id = self.create()['room']['id']
+        self.assertEqual(self.room_post(room_id).json()['msg'], 'PARTY_ROOM_PRIVATE')
+        # The refused post does not start the wait.
+        self.request('PATCH', f'/{room_id}', json={'is_private': False})
+        self.assertEqual(self.room_post(room_id).status_code, 201)
+        self.assertEqual(len(self.posts(None)), 1)
+        self.request('PATCH', f'/{room_id}', json={'password': 'secret-1'})
+        self.assertEqual(self.posts(None), [])
+
+    def test_room_post_requires_open_seat_and_hides_blocked_or_restricted_owner(self):
+        room_id = self.create(user='other', max_members=2, password=None)['room']['id']
+        self.request('PATCH', f'/{room_id}', user='other', json={'is_locked': True})
+        self.assertEqual(self.room_post(room_id, user='other').json()['msg'], 'PARTY_ROOM_LOCKED')
+        self.request('PATCH', f'/{room_id}', user='other', json={'is_locked': False})
+        self.join(room_id)
+        self.assertEqual(self.room_post(room_id, user='other').json()['msg'], 'PARTY_ROOM_FULL')
+        self.request('POST', f'/{room_id}/leave', user='member')
+        self.assertEqual(self.room_post(room_id, user='other').status_code, 201)
+        self.join(room_id)
+        self.assertEqual(self.posts()[0]['member_count'], 2)
+        self.chat_request('POST', f"/chat/blocks/{self.ids['other']}", user='outsider')
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(len(self.posts('member')), 1)
+        path = f"/chat/admin/restrictions/{self.ids['other']}"
+        self.assertEqual(self.chat_request('PUT', path, json={'reason': 'spam'}).status_code, 200)
+        self.assertEqual(self.posts(None), [])
+        self.request('POST', f'/{room_id}/leave', user='member')
+        self.assertEqual(self.room_post(room_id, user='other').json()['msg'], 'CHAT_RESTRICTED')
+
+    def test_room_posts_reach_guest_and_member_sockets(self):
+        def posts_event(websocket):
+            while True:
+                event = websocket.receive_json()
+                if event['type'] == 'room_posts_updated':
+                    return event['data']
+        room_id = self.create(password=None)['room']['id']
+        self.chat_request('POST', f"/chat/blocks/{self.ids['owner']}", user='member')
+        with self.client.websocket_connect('/live-map/v3/chat/ws') as guest, self.chat_socket('member') as member:
+            guest.send_json({'type': 'guest'})
+            self.assertEqual(self.snapshot(guest)['data']['room_posts'], [])
+            self.assertEqual(self.snapshot(member)['data']['room_posts'], [])
+            self.room_post(room_id)
+            self.assertEqual(posts_event(guest)[0]['member_count'], 1)
+            self.join(room_id, user='other')
+            self.assertEqual(posts_event(guest)[0]['member_count'], 2)
+            self.request('DELETE', f'/{room_id}')
+            self.assertEqual(posts_event(guest), [])
+            # The member blocked the owner, so only ordinary events arrive.
+            member.send_json({'type': 'heartbeat'})
+            while (event := member.receive_json())['type'] != 'snapshot':
+                self.assertNotEqual(event['type'], 'room_posts_updated')
+            self.assertEqual(event['data']['room_posts'], [])
 
     def test_connection_history_tracks_heartbeat_tabs_and_close(self):
         path = '/chat/admin/connections'

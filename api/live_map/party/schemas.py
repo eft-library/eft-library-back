@@ -8,6 +8,7 @@ from api.live_map.drawings import MAX_POINTS, MAX_STROKES, DrawingStroke
 
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
 Nickname = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
 Id = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Color = Annotated[str, StringConstraints(to_upper=True, pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -30,14 +31,15 @@ class PartyRequest(BaseModel):
 
 class PartyCreate(PartyRequest):
     name: Name
+    description: Description | None = None
     map_id: Id
-    password: Password
+    password: Password | None = None  # 없으면 공개방
     nickname: Nickname | None = None
     max_members: int = Field(default=5, ge=1, le=10, strict=True)
 
 
 class PartyJoin(PartyRequest):
-    password: Password
+    password: Password | None = None  # 공개방은 비밀번호 없이 입장
     nickname: Nickname | None = None
 
 
@@ -53,9 +55,17 @@ class PartyPatchBase(PartyRequest):
 
 class PartyRoomPatch(PartyPatchBase):
     name: Name | None = None
-    password: Password | None = None
+    description: Description | None = None  # 빈 문자열이면 지운다
+    password: Password | None = None  # 보내면 비공개방이 된다
+    is_private: Literal[False] | None = None  # false면 비밀번호를 지우고 공개방이 된다
     is_locked: bool | None = Field(default=None, strict=True)
     max_members: int | None = Field(default=None, ge=1, le=10, strict=True)
+
+    @model_validator(mode="after")
+    def validate_visibility(self):
+        if self.is_private is False and self.password is not None:
+            raise ValueError("A public room cannot have a password")
+        return self
 
 
 class PartyMemberPatch(PartyPatchBase):
@@ -91,10 +101,13 @@ class PartyRoomResponse(BaseModel):
 
     id: UUID
     name: str
+    description: str | None = None
     map_id: str
+    is_private: bool
     is_locked: bool
     max_members: int
     member_count: int
+    next_post_at: datetime | None = None  # 모집 채팅에 다시 올릴 수 있는 시각
     create_time: datetime
     update_time: datetime
 
@@ -110,6 +123,7 @@ class PartyMemberResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    user_id: UUID | None = None  # 차단에 쓰는 공개 채팅 사용자 id
     nickname: str
     color: str
     role: Literal["owner", "member"]

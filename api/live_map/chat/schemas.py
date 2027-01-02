@@ -34,6 +34,10 @@ class InvitationCreate(ChatRequest):
     invitee_user_id: UUID
 
 
+class RoomPostCreate(ChatRequest):
+    room_id: UUID
+
+
 class ChatReportCreate(ChatRequest):
     reason: Literal['spam', 'abuse', 'inappropriate', 'personal_info', 'other']
     detail: str | None = Field(default=None, max_length=1000)
@@ -55,6 +59,24 @@ class ChatRestrictionCreate(ChatRequest):
 class ChatUserResponse(BaseModel):
     id: UUID
     nickname: str
+    is_admin: bool = False
+
+
+class RoomPostResponse(BaseModel):
+    room_id: UUID
+    name: str
+    description: str | None
+    is_locked: bool
+    member_count: int
+    max_members: int
+    owner: ChatUserResponse
+    posted_at: datetime
+    first_posted_at: datetime
+
+
+class RoomPostsResponse(BaseModel):
+    room_posts: list[RoomPostResponse]
+    next_post_at: datetime
 
 
 class ChatMessageResponse(BaseModel):

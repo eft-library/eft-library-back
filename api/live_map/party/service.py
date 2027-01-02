@@ -1,9 +1,11 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from api.live_map.chat.models import ChatBlock, ChatUser
 from api.live_map.drawings import MAX_POINTS, MAX_STROKES
 from api.live_map.models import LiveMapFloor
 from api.map.models import Map
@@ -22,6 +24,8 @@ from util.http_exceptions import HttpError
 
 
 class PartyService:
+    # 모집 채팅에 방을 다시 올릴 수 있는 간격. 화면은 next_post_at을 따르므로 이 값만 바꾸면 된다.
+    room_post_interval = timedelta(minutes=5)
     colors = (
         "#EF4444", "#3B82F6", "#22C55E", "#EAB308", "#A855F7",
         "#F97316", "#06B6D4", "#EC4899", "#84CC16", "#6366F1",
@@ -72,6 +76,31 @@ class PartyService:
             PartyMember.room_id == room_id, PartyMember.status == "joined",
         ).order_by(PartyMember.joined_at, PartyMember.id)))
 
+    def _register_chat_user(self, email: str):
+        # Members are blocked by their public chat id, so every new member needs one.
+        self.session.execute(insert(ChatUser).values(
+            id=uuid4(), user_email=email, create_time=datetime.now(timezone.utc),
+        ).on_conflict_do_nothing(index_elements=["user_email"]))
+
+    def _chat_user_ids(self, emails: list[str]) -> dict[str, UUID]:
+        return dict(self.session.execute(select(ChatUser.user_email, ChatUser.id).where(
+            ChatUser.user_email.in_(emails))).tuples().all())
+
+    def _owner_blocks(self, room_id: UUID, email: str) -> bool:
+        owner_email = self.session.scalar(select(PartyMember.user_email).where(
+            PartyMember.room_id == room_id, PartyMember.status == "joined",
+            PartyMember.role == "owner",
+        ))
+        ids = self._chat_user_ids([owner_email, email]) if owner_email else {}
+        if owner_email not in ids or email not in ids:
+            return False
+        return self.session.get(ChatBlock, (ids[owner_email], ids[email])) is not None
+
+    def _member_response(self, member: PartyMember, user_ids: dict[str, UUID]) -> PartyMemberResponse:
+        response = PartyMemberResponse.model_validate(member)
+        response.user_id = user_ids.get(member.user_email)
+        return response
+
     def _nickname(self, account: User, requested: str | None) -> str:
         return requested or (account.nickname or "").strip()[:30] or "플레이어"
 
@@ -84,8 +113,13 @@ class PartyService:
     def _room_response(self, room: PartyRoom, count: int) -> PartyRoomResponse:
         # Explicit allowlist: never serialize password_hash or account identifiers.
         return PartyRoomResponse(
-            id=room.id, name=room.name, map_id=room.map_id, is_locked=room.is_locked,
+            id=room.id, name=room.name, description=room.description, map_id=room.map_id,
+            is_private=room.password_hash is not None, is_locked=room.is_locked,
             max_members=room.max_members, member_count=count,
+            next_post_at=(
+                room.posted_at.astimezone(timezone.utc) + self.room_post_interval
+                if room.posted_at else None
+            ),
             create_time=room.create_time, update_time=room.update_time,
         )
 
@@ -100,10 +134,11 @@ class PartyService:
         drawings = self.session.scalars(select(PartyDrawing).where(
             PartyDrawing.room_id == room.id,
         ).order_by(PartyDrawing.draw_order))
+        user_ids = self._chat_user_ids([member.user_email for member in members])
         return PartySnapshot(
             room=self._room_response(room, sum(m.status == "joined" for m in members)),
-            me=PartyMemberResponse.model_validate(me),
-            members=[PartyMemberResponse.model_validate(m) for m in members],
+            me=self._member_response(me, user_ids),
+            members=[self._member_response(m, user_ids) for m in members],
             markers=[PartyMarkerResponse.model_validate(m) for m in markers],
             drawings=[PartyDrawingResponse.model_validate(stroke) for stroke in drawings],
         )
@@ -117,10 +152,13 @@ class PartyService:
         counts = select(
             PartyMember.room_id, func.count().label("member_count"),
         ).where(PartyMember.status == "joined").group_by(PartyMember.room_id).subquery()
+        member_count = func.coalesce(counts.c.member_count, 0)
+        # Joinable rooms first, then full rooms, then locked rooms; newest first in each group.
+        rank = case((PartyRoom.is_locked, 2), (member_count >= PartyRoom.max_members, 1), else_=0)
         rows = self.session.execute(select(
-            PartyRoom, func.coalesce(counts.c.member_count, 0),
+            PartyRoom, member_count,
         ).outerjoin(counts, counts.c.room_id == PartyRoom.id).where(*filters)
-            .order_by(PartyRoom.create_time.desc(), PartyRoom.id).limit(limit).offset(offset))
+            .order_by(rank, PartyRoom.create_time.desc(), PartyRoom.id).limit(limit).offset(offset))
         total = self.session.scalar(select(func.count()).select_from(PartyRoom).where(*filters))
         return PartyRoomList(
             rooms=[self._room_response(room, count) for room, count in rows],
@@ -138,12 +176,13 @@ class PartyService:
             raise HttpError.LIVE_MAP_NOT_AVAILABLE.exception()
         now = datetime.now(timezone.utc)
         room = PartyRoom(
-            id=uuid4(), name=data.name, map_id=data.map_id,
-            password_hash=PartyPassword.hash(data.password.get_secret_value()),
+            id=uuid4(), name=data.name, description=data.description or None, map_id=data.map_id,
+            password_hash=PartyPassword.hash(data.password.get_secret_value()) if data.password else None,
             is_locked=False, max_members=data.max_members, create_time=now, update_time=now,
         )
         self.session.add(room)
         self.session.flush()
+        self._register_chat_user(email)
         self.session.info["party_room_id_v3"] = room.id
         owner = PartyMember(
             id=uuid4(), room_id=room.id, user_email=email,
@@ -170,9 +209,15 @@ class PartyService:
             raise HttpError.PARTY_MEMBER_KICKED.exception()
         if member is not None and member.status == "joined":
             return self._snapshot(room, member)
+        if self._owner_blocks(room.id, email):
+            # Neutral code: never tell the user who blocked them.
+            raise HttpError.ROOM_JOIN_UNAVAILABLE.exception()
         if room.is_locked:
             raise HttpError.ROOM_LOCKED.exception()
-        if not PartyPassword.verify(data.password.get_secret_value(), room.password_hash):
+        if room.password_hash is not None and (
+            data.password is None
+            or not PartyPassword.verify(data.password.get_secret_value(), room.password_hash)
+        ):
             raise HttpError.INVALID_ROOM_PASSWORD.exception()
         joined = self._joined(room.id)
         if len(joined) >= room.max_members:
@@ -183,7 +228,8 @@ class PartyService:
                 id=uuid4(), room_id=room.id, user_email=email, create_time=now,
             )
             self.session.add(member)
-        member.nickname = data.nickname or member.nickname or self._nickname(account, None)
+        self._register_chat_user(email)
+        member.nickname = self._nickname(account, data.nickname)
         member.color = self._color(joined, member.color)
         member.role, member.status, member.left_at = "member", "joined", None
         member.joined_at = member.update_time = now
@@ -200,6 +246,10 @@ class PartyService:
         for field in data.model_fields_set:
             if field == "password":
                 room.password_hash = PartyPassword.hash(data.password.get_secret_value())
+            elif field == "is_private":
+                room.password_hash = None
+            elif field == "description":
+                room.description = data.description or None
             else:
                 setattr(room, field, getattr(data, field))
         room.update_time = datetime.now(timezone.utc)
@@ -285,7 +335,7 @@ class PartyService:
         for field in data.model_fields_set:
             setattr(me, field, getattr(data, field))
         me.update_time = room.update_time = datetime.now(timezone.utc)
-        return PartyMemberResponse.model_validate(me)
+        return self._member_response(me, self._chat_user_ids([me.user_email]))
 
     def _validate_floor(self, room: PartyRoom, floor_id: str):
         floor = self.session.scalar(select(LiveMapFloor.id).join(

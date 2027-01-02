@@ -18,7 +18,7 @@ from api.live_map.party.schemas import PartyResponse, PartySnapshot
 from .schemas import (
     ChatInvitePreferencesResponse, ChatInvitePreferencesUpdate, ChatConnectionResponse, ChatHistoryResponse, ChatUserResponse, ChatBlockResponse, ChatIdResponse,
     ChatRestrictionDetail, ChatModerationState, PartyNotifications, ChatUserActions,
-    ChatDeletedResponse, ChatRestrictionResponse, ChatReportResponse, InvitationResponse,
+    RoomPostCreate, RoomPostsResponse, ChatDeletedResponse, ChatRestrictionResponse, ChatReportResponse, InvitationResponse,
 )
 from .lifecycle import chat_lifespan
 from .schemas import Channel, ChatReportCreate, ChatRestrictionCreate, InvitationCreate, Status
@@ -122,6 +122,11 @@ def history(email: OptionalEmail, service: Service, channel: Channel, response: 
     response.headers['Cache-Control'] = 'private, no-store'
     return api_response(service.history(
         service.identity(email) if email is not None else None, channel, room_id, before, limit))
+
+
+@router.post('/chat/room-posts', response_model=PartyResponse[RoomPostsResponse], status_code=201)
+def post_room(data: RoomPostCreate, email: Email, service: Service):
+    return api_response(service.post_room(service.identity(email), data.room_id), 201)
 
 
 @router.get('/chat/blocks', response_model=PartyResponse[list[ChatUserResponse]])

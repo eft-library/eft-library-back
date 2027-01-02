@@ -15,6 +15,32 @@ from api.live_map.party.realtime_store import party_redis_url
 from util.http_exceptions import HttpError
 
 
+class SharedLookup:
+    """One lookup per worker every few seconds, shared by all of its sockets.
+
+    While one thread refreshes the value, the others keep using the previous one.
+    """
+
+    def __init__(self, seconds):
+        self.seconds = seconds
+        self.value = None
+        self.until = 0.0
+        self.lock = threading.Lock()
+
+    def get(self, load):
+        if time.monotonic() < self.until:
+            return self.value
+        if not self.lock.acquire(blocking=self.value is None):
+            return self.value
+        try:
+            if time.monotonic() >= self.until:
+                self.value = load()
+                self.until = time.monotonic() + self.seconds
+            return self.value
+        finally:
+            self.lock.release()
+
+
 class ChatStore:
     presence_key = 'live-map:chat:v3:presence'
     channel = 'live-map:chat:v3:events'
@@ -33,30 +59,10 @@ class ChatStore:
         return 0
     """
 
-    online_users_seconds = 5
-
     def __init__(self, client):
         self.client = client
-        self._online_users = None
-        self._online_users_until = 0.0
-        self._online_users_lock = threading.Lock()
-
-    def shared_online_users(self, load):
-        """One lookup per worker every few seconds, shared by all of its sockets.
-
-        While one thread refreshes the list, the others keep using the previous one.
-        """
-        if time.monotonic() < self._online_users_until:
-            return self._online_users
-        if not self._online_users_lock.acquire(blocking=self._online_users is None):
-            return self._online_users
-        try:
-            if time.monotonic() >= self._online_users_until:
-                self._online_users = load()
-                self._online_users_until = time.monotonic() + self.online_users_seconds
-            return self._online_users
-        finally:
-            self._online_users_lock.release()
+        self.online_users = SharedLookup(5)
+        self.room_posts = SharedLookup(3)
 
     def guest_identity(self, token):
         if not isinstance(token, str) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):

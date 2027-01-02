@@ -2414,7 +2414,12 @@ create table if not exists live_map_party_rooms
     id uuid primary key,
     name varchar(60) not null check (name ~ '[^[:space:]]'),
     map_id text not null,
-    password_hash text not null check (password_hash ~ '[^[:space:]]'),
+    -- null이면 비밀번호 없이 들어오는 공개방이다.
+    password_hash text check (password_hash ~ '[^[:space:]]'),
+    description varchar(80),
+    -- 모집 채팅에 마지막으로 올린 시각과 처음 올린 시각. 올린 적이 없으면 null이다.
+    posted_at timestamptz,
+    first_posted_at timestamptz,
     is_locked boolean not null default false,
     max_members smallint not null check (max_members > 0),
     empty_since timestamptz,
@@ -3078,7 +3083,9 @@ from (
         where m.task_id = a.task_id
           and m.item_id = a.item_id
     )
-) base;
+) base
+-- 수동 테이블에 수량 0으로 넣은 보상은 숨긴다.
+where quantity is distinct from 0;
 
 create or replace view task_finish_reward_skills_effective as
 select task_id as quest_id,

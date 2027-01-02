@@ -60,6 +60,11 @@ def load_online_users():
         return ChatService(session).online_users()
 
 
+def load_room_posts():
+    with Database.SessionLocal() as session:
+        return ChatService(session).room_posts()
+
+
 def connection_state(service, user):
     return {'party_room_id': str(room_id) if (room_id := service.current_room(user)) else None,
             'invitations': service.invitations(user, None),
@@ -118,6 +123,7 @@ async def chat_socket(websocket):
             await send_packet(websocket, build_event('snapshot', snapshot))
             invite_preferences = snapshot['party_invite_preferences']
             online_users = snapshot['online_users']
+            shared_posts, room_posts = None, snapshot['room_posts']
             last_presence = time.monotonic()
             known = {row['id']: row for row in snapshot['party_invitations']}
             room_id = snapshot['party_room_id']
@@ -157,7 +163,7 @@ async def chat_socket(websocket):
                                 await transaction(email, heartbeat_session)
                             snapshot, _ = await transaction(email, lambda s, u: s.snapshot(u))
                             await send_packet(websocket, build_event('snapshot', snapshot))
-                            room_id = snapshot['party_room_id']
+                            room_id, room_posts = snapshot['party_room_id'], snapshot['room_posts']
                         else:
                             data = ChatSend.model_validate(packet)
                             request_id = str(data.request_id)
@@ -199,10 +205,18 @@ async def chat_socket(websocket):
                     published = asyncio.create_task(pubsub.get_message(ignore_subscribe_messages=True, timeout=1))
                     tasks.add(published)
                 if now - last_presence >= 2:
-                    current_users = await run_in_threadpool(get_chat_store().shared_online_users, load_online_users)
+                    current_users = await run_in_threadpool(get_chat_store().online_users.get, load_online_users)
                     if current_users != online_users:
                         online_users = current_users
                         await send_packet(websocket, build_event('online_users_updated', online_users))
+                    current_posts = await run_in_threadpool(get_chat_store().room_posts.get, load_room_posts)
+                    if current_posts != shared_posts:
+                        shared_posts = current_posts
+                        visible, _ = await transaction(
+                            email, lambda s, u: s.visible_room_posts(u, current_posts))
+                        if visible != room_posts:
+                            room_posts = visible
+                            await send_packet(websocket, build_event('room_posts_updated', room_posts))
                     last_presence = now
                 # Read party state independently: old party endpoints and automatic
                 # cleanup need no dependency on chat tables or the chat event bus.
@@ -225,7 +239,7 @@ async def chat_socket(websocket):
                     known = {row['id']: row for row in state['invitations']}
                     if state['party_room_id'] != room_id:
                         snapshot, _ = await transaction(email, lambda s, u: s.snapshot(u))
-                        room_id = snapshot['party_room_id']
+                        room_id, room_posts = snapshot['party_room_id'], snapshot['room_posts']
                         await send_packet(websocket, build_event('snapshot', snapshot))
                     last_state = now
     except WebSocketDisconnect:

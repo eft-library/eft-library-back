@@ -5,8 +5,9 @@ PostgreSQL row-lock concurrency still needs a dedicated PostgreSQL integration r
 """
 import unittest
 import tempfile
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import requests
 from fastapi import FastAPI, HTTPException, Request
@@ -17,6 +18,7 @@ from sqlalchemy import create_engine, event, func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
+from api.live_map.chat.models import ChatBlock, ChatUser
 from api.live_map.models import LiveMapFloor
 from api.live_map.party.models import PartyDrawing, PartyMarker, PartyMember, PartyRoom
 from api.live_map.party.router import router
@@ -38,6 +40,7 @@ class PartyApiFixture(unittest.TestCase):
         )
         tables = [model.__table__ for model in (
             Map, LiveMapFloor, User, PartyRoom, PartyMember, PartyMarker, PartyDrawing,
+            ChatUser, ChatBlock,
         )]
         Database.Base.metadata.create_all(self.engine, tables=tables)
         # Match the partial indexes that require deliberate flush ordering on transfer.
@@ -52,6 +55,9 @@ class PartyApiFixture(unittest.TestCase):
             """)
             connection.exec_driver_sql("""
                 CREATE UNIQUE INDEX test_user_v3 ON live_map_party_members(room_id, user_email)
+            """)
+            connection.exec_driver_sql("""
+                CREATE UNIQUE INDEX test_chat_user ON live_map_chat_users(user_email)
             """)
 
     def setUp(self):
@@ -186,6 +192,64 @@ class PartyApiTest(PartyApiFixture):
         self.assertEqual(self.request("GET", f"/{room_id}", user="outsider").status_code, 403)
         self.app.dependency_overrides.clear()
         self.assertEqual(self.request("GET", f"/{room_id}", user=None).status_code, 401)
+
+    def test_public_room_description_and_visibility_changes(self):
+        room = self.create(password=None, description=" 초보 환영 ")["room"]
+        self.assertEqual((room["is_private"], room["description"]), (False, "초보 환영"))
+        path = f"/{room['id']}"
+        self.assertEqual(self.request("POST", path + "/join", user="member", json={}).status_code, 200)
+        changed = self.request("PATCH", path, json={"password": "secret-password", "description": ""})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        room = changed.json()["data"]["room"]
+        self.assertEqual((room["is_private"], room["description"]), (True, None))
+        denied = self.request("POST", path + "/join", user="other", json={})
+        self.assertEqual(denied.json()["msg"], "INVALID_ROOM_PASSWORD")
+        for body in ({"is_private": True}, {"is_private": False, "password": "secret-password"},
+                     {"description": "가" * 81}):
+            self.assertEqual(self.request("PATCH", path, json=body).status_code, 422)
+        self.assertFalse(self.request("PATCH", path, json={"is_private": False}).json()["data"]["room"]["is_private"])
+        self.request("PATCH", path, json={"is_locked": True})
+        self.assertEqual(self.request("POST", path + "/join", user="other", json={}).json()["msg"], "ROOM_LOCKED")
+        self.request("PATCH", path, json={"is_locked": False})
+        self.assertEqual(self.request("POST", path + "/join", user="other", json={}).status_code, 200)
+
+    def test_owner_block_prevents_joining(self):
+        room_id = self.create(password=None)["room"]["id"]
+        first = self.join(room_id).json()["data"]
+        ids = {m["nickname"]: m["user_id"] for m in first["members"]}
+        self.assertTrue(all(ids.values()))
+        self.assertEqual(first["me"]["user_id"], ids["member"])
+        self.assertNotIn("@example.test", str(first))
+
+        def block(user, target):
+            with self.sessions.begin() as session:
+                session.add(ChatBlock(user_id=UUID(ids[user]), target_id=UUID(ids[target]),
+                                      create_time=datetime.now(timezone.utc)))
+        # A block made by someone who is not the owner does not close the room.
+        block("member", "owner")
+        self.request("POST", f"/{room_id}/leave", user="member")
+        self.assertEqual(self.join(room_id).status_code, 200)
+        # Blocking does not remove a current member, but prevents the next join.
+        block("owner", "member")
+        self.assertEqual(self.join(room_id).status_code, 200)
+        self.request("POST", f"/{room_id}/leave", user="member")
+        denied = self.join(room_id)
+        self.assertEqual((denied.status_code, denied.json()["msg"]), (403, "ROOM_JOIN_UNAVAILABLE"))
+        self.assertEqual(self.join(room_id, user="other").status_code, 200)
+
+    def test_listing_order_and_rejoin_nickname(self):
+        locked = self.create(name="잠긴 방")["room"]["id"]
+        self.request("PATCH", f"/{locked}", json={"is_locked": True})
+        older = self.create(name="먼저 만든 방")["room"]["id"]
+        self.create(name="나중에 만든 방", user="other")
+        self.create(name="가득 찬 방", max_members=1, user="outsider")
+        names = [room["name"] for room in self.request("GET").json()["data"]["rooms"]]
+        self.assertEqual(names, ["나중에 만든 방", "먼저 만든 방", "가득 찬 방", "잠긴 방"])
+        self.join(older)
+        self.request("POST", f"/{older}/leave", user="member")
+        with self.sessions.begin() as session:
+            session.get(User, "member@example.test").nickname = "새 닉네임"
+        self.assertEqual(self.join(older).json()["data"]["me"]["nickname"], "새 닉네임")
 
     def test_registered_account_and_live_map_required(self):
         body = {"name": "방", "map_id": "map-a", "password": "secret-password"}
